@@ -29,7 +29,7 @@ import { CablePicker } from "./CablePicker";
 import { Console } from "./Console";
 import { Inspector } from "./Inspector";
 import { Physical } from "./Physical";
-import { fromDoc, goalText, keyOf, lanDoc, hasConsole, isHost, NewerFile, newDevice, toDoc, toTopology, wireUp, withIp, type Activity, type Area, type DeviceNode, type Loaded, type Wire, type WireData } from "./model";
+import { fromDoc, goalText, keyOf, lanDoc, hasConsole, isHost, isRouter, NewerFile, newDevice, toDoc, toTopology, wireUp, withIp, type Activity, type Area, type DeviceNode, type Loaded, type Wire, type WireData } from "./model";
 import { Timeline } from "./Timeline";
 import { WireEdge, type WireView } from "./Wire";
 import pc from "./assets/pc.png";
@@ -48,11 +48,17 @@ import mesh from "./assets/mesh.png";
 import powerline from "./assets/powerline.png";
 import repeater from "./assets/repeater.png";
 import bridge from "./assets/bridge.png";
+import l3switch from "./assets/l3switch.png";
+import homerouter from "./assets/homerouter.png";
+import firewall from "./assets/firewall.png";
+import wlc from "./assets/wlc.png";
+import lap from "./assets/lap.png";
 
-const images: Record<Kind, string> = { pc, laptop, server, cloud, router, switch: switchImg, ap, hub, modem, phone, tablet, printer, mesh, powerline, repeater, bridge };
+const images: Record<Kind, string> = { pc, laptop, server, cloud, router, switch: switchImg, ap, hub, modem, phone, tablet, printer, mesh, powerline, repeater, bridge, l3switch, homerouter, firewall, wlc, lap };
 const prefixes: Record<Kind, string> = {
   pc: "PC", laptop: "LT", server: "SRV", cloud: "NET", router: "R", switch: "SW", ap: "AP", hub: "HUB", modem: "MDM",
   phone: "TEL", tablet: "TAB", printer: "YZC", mesh: "MESH", powerline: "PLC", repeater: "REP", bridge: "BR",
+  l3switch: "MLS", homerouter: "WR", firewall: "FW", wlc: "WLC", lap: "LAP",
 };
 const KINDS = Object.keys(images) as Kind[];
 /** Araç çubuğunda doğrudan duran cihazlar; gerisi "Diğer cihazlar" kutusundadır. */
@@ -109,7 +115,7 @@ function DeviceView({ id, data, selected }: NodeProps<DeviceNode>) {
     <div className={`device ${selected ? "selected" : ""} ${data.powered ? "" : "off"} ${booting ? "booting" : ""}`}>
       <img src={images[data.kind]} alt="" draggable={false} />
       <div className="device-name">{id}</div>
-      {address && data.kind !== "router" && <div className="device-ip">{address}</div>}
+      {address && !isRouter(data.kind) && <div className="device-ip">{address}</div>}
       {/* Tek tutamaç ortada: kablolar merkezden merkeze çizilir. */}
       <Handle type="source" position={Position.Top} className="center-handle" />
     </div>
@@ -562,7 +568,7 @@ export default function App() {
       const id = nextId(ns, prefixes[kind]);
       const n = Number(id.slice(prefixes[kind].length));
       // Yeni uç cihazlar çakışmayan bir adresle gelir; kullanıcı isterse değiştirir.
-      const base = { pc: 0, laptop: 50, server: 100, printer: 150 }[kind as string];
+      const base = { pc: 0, laptop: 50, server: 100, printer: 150, wlc: 200 }[kind as string];
       // Telefon ve tablet gerçekte olduğu gibi adresini DHCP'den ister.
       const wifiOnly = kind === "phone" || kind === "tablet";
       const data = base === undefined ? newDevice(kind, id, wifiOnly ? { dhcpClient: true } : {}) : withIp(newDevice(kind, id), "eth0", `10.0.0.${base + n}`);
@@ -597,7 +603,8 @@ export default function App() {
       const state = (id: string, port: string) => (!up ? "down" : blocked.has(`${id} ${port}`) ? "blocked" : "up");
       const ip = (id: string, port: string) => {
         const d = byId.get(id)?.data;
-        const p = d?.kind === "router" ? d.ports.find((x) => x.name === port) : undefined;
+        // Yönlendirilen portların adresi kablonun üstünde görünür.
+        const p = d?.ports.find((x) => x.name === port && (isRouter(d.kind) || x.routed));
         return p?.ip ? [`${p.ip}/${p.prefix}`] : [];
       };
       const view: WireView = {

@@ -110,6 +110,8 @@ button.primary:hover:not(:disabled) { background: #339dff; }
 .packet.dns, .packet.ndp, .packet.ra { --c: #64d2ff; }
 .packet.tcp, .packet.http, .packet.ftp, .packet.mail { --c: #ff8fb1; }
 .packet.stp, .packet.rip, .packet.ospf { --c: #c7ccd4; }
+.packet.ntp, .packet.tftp { --c: #ff8fb1; }
+.packet.capwap { --c: #30d158; }
 
 /* Kartlar */
 .card { padding: 16px; }
@@ -117,7 +119,7 @@ button.primary:hover:not(:disabled) { background: #339dff; }
 .card h3 .muted { font-weight: 400; font-size: 12px; margin-left: 4px; }
 .card h4 { margin: 16px 0 6px; color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
 .inspector { top: var(--top, 70px); right: var(--gap); bottom: 250px; width: 330px; overflow: auto; }
-.left-col { position: absolute; top: var(--top, 70px); left: var(--gap); bottom: 250px; width: 400px; display: flex; flex-direction: column; gap: var(--gap); pointer-events: none; }
+.left-col { position: absolute; z-index: 6; top: var(--top, 70px); left: var(--gap); bottom: 250px; width: 400px; display: flex; flex-direction: column; gap: var(--gap); pointer-events: none; }
 .left-col > * { position: static; pointer-events: auto; }
 .exercise { flex: 0 1 auto; min-height: 0; overflow: auto; }
 .exercise p { color: #c9cdd4; margin-bottom: 12px; }

@@ -2,7 +2,7 @@ import { useEffect, useState, type InputHTMLAttributes, useReducer } from "react
 import type { AclRule, Device, Port, SimEvent, Transmit } from "./engine";
 import { Faceplate } from "./Faceplate";
 import type { S } from "./i18n";
-import { addModule, hasConsole, isHost, MODULES, portMedia, portOf, wireMbps, wiresOf, wireUp, type DeviceNode, type Wire } from "./model";
+import { addModule, hasConsole, isHost, isHybrid, isRouter, MODULES, portMedia, portOf, wireMbps, wiresOf, wireUp, type DeviceNode, type Wire } from "./model";
 
 type Props = {
   s: S;
@@ -108,6 +108,8 @@ function FrameView({ s, e }: { s: S; e: Transmit }) {
     layers.push(["ICMPv6", [["Type", "Router advertisement"], ["Prefix", `${p.prefix}/${p.prefixLen}`], ["Router", p.router]]]);
   } else if (p.type === "bpdu") {
     layers.push(["STP", [["Root", p.root]]]);
+  } else if (p.type === "capwap") {
+    layers.push(["CAPWAP", [["Type", p.join ? "Join response" : "Discovery request"]]]);
   } else if (p.type === "routeUpdate") {
     layers.push([p.proto.toUpperCase(), [["Networks", String(p.routes)]]]);
   } else {
@@ -138,6 +140,7 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
   const lease = d && past.findLast((e) => e.type === "dhcpBound" && e.device === d.id);
   const auto6 = d && past.findLast((e) => e.type === "slaac" && e.device === d.id);
   const host = d && isHost(d.kind);
+  const joined = d && past.findLast((e) => e.type === "apJoined" && e.device === d.id);
   const check = (label: string, checked: boolean, set: (v: boolean) => void) => (
     <label className="check">
       <input type="checkbox" checked={checked} onChange={(e) => set(e.target.checked)} />
@@ -163,7 +166,7 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
               {lease?.type === "dhcpBound" ? `${lease.ip}/${lease.prefix}${lease.gateway ? ` · ${s.gateway} ${lease.gateway}` : ""}` : s.dhcpPending}
             </p>
           )}
-          {host && d.kind !== "router" && !d.dhcpClient && (
+          {host && !isRouter(d.kind) && !d.dhcpClient && (
             <div className="row">
               <label className="field grow">
                 {s.gateway}
@@ -175,7 +178,7 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
               </label>
             </div>
           )}
-          {host && d.kind !== "router" && (
+          {host && !isRouter(d.kind) && (
             <>
               {d.kind !== "cloud" && check(s.slaac, d.ip6Auto, (ip6Auto) => onChange({ ...d, ip6Auto }))}
               {d.ip6Auto ? (
@@ -188,8 +191,10 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
               )}
             </>
           )}
-          {d.kind === "switch" && check(s.stp, d.stp, (stp) => onChange({ ...d, stp }))}
-          {d.ports.some((p) => portMedia(p.name) === "wireless") && (
+          {(d.kind === "switch" || d.kind === "l3switch") && check(s.stp, d.stp, (stp) => onChange({ ...d, stp }))}
+          {d.kind === "l3switch" && check(s.ipRouting, !!d.ipRouting, (ipRouting) => onChange({ ...d, ipRouting }))}
+          {d.kind === "lap" && <p className={joined?.type === "apJoined" && joined.controller ? "ok" : "bad"}>{joined?.type === "apJoined" && joined.controller ? s.lapJoined(joined.controller) : s.lapOrphan}</p>}
+          {d.kind !== "lap" && d.ports.some((p) => portMedia(p.name) === "wireless") && (
             <div className="row">
               {(["ssid", "key"] as const).map((k) => (
                 <label className="field grow" key={k}>
@@ -230,7 +235,13 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
                     </label>
                   )}
                 </div>
-                {data && host && !d.dhcpClient && (wire || p.ip) && (
+                {data && isHybrid(d.kind) && d.kind === "l3switch" && wire && (
+                  <label className="check small">
+                    <input type="checkbox" checked={!!p.routed} onChange={(e) => setPort(p.name, { routed: e.target.checked, ...(e.target.checked ? {} : { ip: null }) })} />
+                    {s.routedPort}
+                  </label>
+                )}
+                {data && (host || p.routed) && !d.dhcpClient && (wire || p.ip) && (
                   <div className="row">
                     <label className="field grow">
                       {s.ip}
@@ -254,7 +265,7 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
                     </label>
                   </div>
                 )}
-                {data && (d.kind === "router" || (d.kind === "switch" && d.stp)) && wire && (
+                {data && (isRouter(d.kind) || ((d.kind === "switch" || d.kind === "l3switch") && d.stp && !p.routed)) && wire && (
                   <div className="row">
                     <label className="field narrow">
                       {s.cost}
@@ -272,7 +283,7 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
                     )}
                   </div>
                 )}
-                {data && d.kind === "switch" && wire && (
+                {data && (d.kind === "switch" || d.kind === "l3switch") && !p.routed && wire && (
                   <div className="row">
                     <label className="field narrow">
                       {s.vlan}
@@ -303,7 +314,7 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
               </select>
             ))}
 
-          {(d.kind === "router" || d.kind === "server") && (
+          {(isRouter(d.kind) || isHybrid(d.kind) || d.kind === "server") && (
             <>
               <h4>{s.dhcpPool}</h4>
               <div className="row">
@@ -330,6 +341,8 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
               {check(s.webServer, d.web, (web) => onChange({ ...d, web }))}
               {check(s.ftpServer, d.ftp, (ftp) => onChange({ ...d, ftp }))}
               {check(s.mailServer, d.mail, (mail) => onChange({ ...d, mail }))}
+              {check(s.ntpServer, !!d.ntp, (ntp) => onChange({ ...d, ntp }))}
+              {check(s.tftpServer, !!d.tftp, (tftp) => onChange({ ...d, tftp }))}
               <Lines
                 label={s.dnsRecords}
                 hint={s.dnsRecordsHint}
@@ -343,7 +356,20 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
               />
             </>
           )}
-          {d.kind === "router" && (
+          {isHybrid(d.kind) && (
+            <Lines
+              label={s.svis}
+              hint={s.svisHint}
+              items={d.svis ?? []}
+              format={(x) => `Vlan${x.vlan} ${x.ip}/${x.prefix}`}
+              parse={(l) => {
+                const m = match(`vlan\\s*(\\d+)\\s+(${IP})/(\\d+)`, l);
+                return m && { vlan: Number(m[1]), ip: m[2], prefix: Number(m[3]) };
+              }}
+              onCommit={(svis) => onChange({ ...d, svis })}
+            />
+          )}
+          {(isRouter(d.kind) || isHybrid(d.kind)) && (
             <>
               <h4>{s.routing}</h4>
               {check(s.rip, d.rip, (rip) => onChange({ ...d, rip }))}
@@ -374,6 +400,8 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
                 }}
                 onCommit={(routes6) => onChange({ ...d, routes6 })}
               />
+              {isRouter(d.kind) && (
+                <>
               <Lines
                 label={s.subs}
                 hint={s.subsHint}
@@ -398,6 +426,8 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
                 }}
                 onCommit={(all) => onChange({ ...d, ports: d.ports.map((p) => ({ ...p, secondary: all.filter((x) => x.port === p.name).map(({ port: _, ...x }) => x) })) })}
               />
+                </>
+              )}
               <label className="field">
                 {s.natOutside}
                 <select value={d.natOutside ?? ""} onChange={(e) => onChange({ ...d, natOutside: e.target.value || null })} className="wide">

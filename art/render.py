@@ -268,7 +268,68 @@ def bridge():
     render("bridge")
 
 
-MODELS = {f.__name__: f for f in (pc, switch, router, laptop, server, hub, ap, cloud, modem, phone, tablet, printer, mesh, powerline, repeater, bridge)}
+def l3switch():
+    reset()
+    m = palette()
+    box((2.9, 1.5, 0.46), (0, 0, 0.5), m["shell"], bevel=0.07)
+    box((2.6, 0.03, 0.24), (0, -0.75, 0.5), m["dark"], bevel=0.01)
+    for i in range(8):
+        x = -1.1 + i * 0.314
+        box((0.2, 0.03, 0.12), (x, -0.76, 0.46), m["port"], bevel=0.005)
+        box((0.05, 0.03, 0.03), (x, -0.765, 0.58), m["blue"])
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.42, minor_radius=0.035, location=(0, 0, 0.745), major_segments=96)
+    finish(bpy.context.object, m["blue"])
+    cyl(0.09, 0.04, (0, 0, 0.74), m["blue"])
+    render("l3switch")
+
+
+def homerouter():
+    reset(target_z=0.7, scale=3.6)
+    m = palette()
+    box((2.3, 1.5, 0.34), (0, 0, 0.4), m["dark"], bevel=0.08)
+    for x in (-0.85, 0, 0.85):
+        cyl(0.05, 1.25, (x, 0.68, 1.1), m["port"], bevel=0.02)
+    for i in range(5):
+        box((0.07, 0.03, 0.04), (-0.5 + i * 0.25, -0.755, 0.42), m["blue"] if i else m["green"])
+    render("homerouter")
+
+
+def firewall():
+    reset()
+    m = palette()
+    red = mat("red", (1.0, 0.25, 0.12), emit=3)
+    box((2.6, 1.5, 0.5), (0, 0, 0.5), m["shell"], bevel=0.07)
+    box((2.3, 0.03, 0.28), (0, -0.75, 0.5), m["dark"], bevel=0.01)
+    for row in range(2):
+        for i in range(5):
+            box((0.36, 0.03, 0.1), (-0.86 + i * 0.43 + row * 0.1, -0.765, 0.43 + row * 0.14), red, bevel=0.005)
+    render("firewall")
+
+
+def wlc():
+    reset()
+    m = palette()
+    box((2.6, 1.5, 0.42), (0, 0, 0.48), m["shell"], bevel=0.07)
+    box((2.3, 0.03, 0.22), (0, -0.75, 0.48), m["dark"], bevel=0.01)
+    for x in (-0.9, -0.6):
+        box((0.2, 0.03, 0.12), (x, -0.76, 0.46), m["port"], bevel=0.005)
+    for r in (0.2, 0.42, 0.64):
+        bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=0.03, location=(0.35, 0, 0.7), major_segments=96)
+        finish(bpy.context.object, m["green"])
+    render("wlc")
+
+
+def lap():
+    reset(target_z=0.45, scale=3.4)
+    m = palette()
+    white = mat("white", (0.93, 0.94, 0.96), rough=0.45)
+    cyl(1.05, 0.3, (0, 0, 0.45), white, bevel=0.1)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.45, minor_radius=0.03, location=(0, 0, 0.61), major_segments=96)
+    finish(bpy.context.object, m["green"])
+    render("lap")
+
+
+MODELS = {f.__name__: f for f in (pc, switch, router, laptop, server, hub, ap, cloud, modem, phone, tablet, printer, mesh, powerline, repeater, bridge, l3switch, homerouter, firewall, wlc, lap)}
 # Yalnız bazılarını üretmek için: blender -b -P art/render.py -- --only phone,mesh
 only = next((a.split("=", 1)[-1] for a in sys.argv if a.startswith("--only=")), None)
 if "--only" in sys.argv:

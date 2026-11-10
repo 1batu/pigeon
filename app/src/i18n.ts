@@ -75,6 +75,14 @@ type Strings = {
   removeActivity: string;
   score: (passed: number, total: number) => string;
   secondary: string;
+  svis: string;
+  svisHint: string;
+  ipRouting: string;
+  routedPort: string;
+  ntpServer: string;
+  tftpServer: string;
+  lapJoined: (controller: string) => string;
+  lapOrphan: string;
   deviceName: string;
   badName: string;
   room: string;
@@ -151,24 +159,28 @@ type Strings = {
   exercise: Record<ExerciseId, { title: string; task: string }>;
 };
 
+const SERVICE_TR = { web: "Web", ftp: "FTP", mail: "E-posta", ntp: "Saat (NTP)", tftp: "TFTP" };
+const SERVICE_EN = { web: "Web", ftp: "FTP", mail: "Mail", ntp: "Time (NTP)", tftp: "TFTP" };
+
 /** Paket üstündeki kısa etiket; dilden bağımsız. */
 export const chip = (p: Payload) => {
   if (p.type === "dhcp") return "DHCP";
   if (p.type === "bpdu") return "STP";
+  if (p.type === "capwap") return "CAPWAP";
   if (p.type === "routeUpdate") return p.proto.toUpperCase();
   if (p.type === "ndSolicit" || p.type === "ndAdvert") return "NDP";
   if (p.type === "routerAdvert") return "RA";
   if (p.type !== "ip") return "ARP";
   if (p.body.type !== "udp" && p.body.type !== "tcp") return "ICMP";
   const app = p.body.app;
-  if (app.type === "hello" || app.type === "ready") return app.service === "ftp" ? "FTP" : "MAIL";
+  if (app.type === "hello" || app.type === "ready") return app.service === "mail" ? "MAIL" : app.service.toUpperCase();
   return app.type.startsWith("dns") ? "DNS" : app.type.startsWith("http") ? "HTTP" : "TCP";
 };
 
 const mbps = (n: number) => (n >= 1000 ? `${n / 1000} Gb/s` : `${n} Mb/s`);
 
 const tr: Strings = {
-  kind: { pc: "Bilgisayar", laptop: "Dizüstü", server: "Sunucu", cloud: "İnternet", router: "Router", switch: "Switch", ap: "Erişim noktası", hub: "Hub", modem: "Modem", phone: "Telefon", tablet: "Tablet", printer: "Yazıcı", mesh: "Mesh düğümü", powerline: "Powerline adaptörü", repeater: "Tekrarlayıcı", bridge: "Köprü" },
+  kind: { pc: "Bilgisayar", laptop: "Dizüstü", server: "Sunucu", cloud: "İnternet", router: "Router", switch: "Switch", ap: "Erişim noktası", hub: "Hub", modem: "Modem", phone: "Telefon", tablet: "Tablet", printer: "Yazıcı", mesh: "Mesh düğümü", powerline: "Powerline adaptörü", repeater: "Tekrarlayıcı", bridge: "Köprü", l3switch: "L3 switch", homerouter: "Kablosuz router", firewall: "Güvenlik duvarı", wlc: "Kablosuz denetleyici", lap: "Hafif erişim noktası" },
   cable: {
     coax: "Koaksiyel",
     cat5: "Cat5 bakır (100 Mb/s)",
@@ -253,6 +265,14 @@ const tr: Strings = {
   removeActivity: "Etkinliği kaldır",
   score: (passed, total) => `${total} hedeften ${passed} tanesi tamam`,
   secondary: "Ek adresler (aynı portta ikinci ağ)",
+  svis: "VLAN arayüzleri (cihazın o ağdaki adresi)",
+  svisHint: "VLAN numarası ve adres. Örnek: Vlan10 10.0.10.254/24",
+  ipRouting: "VLAN'lar arasında yönlendir (ip routing)",
+  routedPort: "Yönlendirilen port (kendi IP adresi olur)",
+  ntpServer: "Saat sunucusu açık (NTP)",
+  tftpServer: "TFTP sunucusu açık",
+  lapJoined: (controller) => `${controller} denetleyicisine katıldı; ağ adı ve şifre oradan geliyor.`,
+  lapOrphan: "Denetleyici bulunamadı: kablosuz yayın kapalı. Aynı ağda açık bir kablosuz denetleyici olmalı.",
   deviceName: "Cihaz adı (değiştirmek için tıklayın)",
   badName: "Bu ad kullanılamıyor: boş olmamalı, boşluk içermemeli ve başka bir cihazda bulunmamalı.",
   room: "Oda",
@@ -334,6 +354,8 @@ const tr: Strings = {
       ? `ARP sorgusu: ${p.targetIp} kimde?`
       : p.type === "arpReply"
         ? `ARP cevabı: ${p.senderIp} bende`
+        : p.type === "capwap"
+          ? p.join ? "Denetleyici erişim noktasını kabul etti" : "Erişim noktası denetleyici arıyor"
         : p.type === "bpdu"
           ? `STP duyurusu: kök ${p.root}`
           : p.type === "routeUpdate"
@@ -352,8 +374,8 @@ const tr: Strings = {
                   rst: "TCP bağlantı reddi (RST)",
                   httpGet: "HTTP sayfa isteği",
                   httpOk: "HTTP cevabı: 200 OK",
-                  hello: `${p.body.app.type === "hello" && p.body.app.service === "ftp" ? "FTP" : "E-posta"} oturum isteği`,
-                  ready: `${p.body.app.type === "ready" && p.body.app.service === "ftp" ? "FTP" : "E-posta"} sunucusu hazır (220)`,
+                  hello: `${"service" in p.body.app ? SERVICE_TR[p.body.app.service] : ""} isteği`,
+                  ready: `${"service" in p.body.app ? SERVICE_TR[p.body.app.service] : ""} sunucusu cevap verdi`,
                 }[p.body.app.type]
               }${"name" in p.body.app ? `: ${p.body.app.name}${p.body.app.type === "dnsAnswer" ? ` = ${p.body.app.ip ?? "bulunamadı"}` : ""}` : ""} ${p.src} → ${p.dst}`
             : p.body.type === "timeExceeded"
@@ -374,6 +396,7 @@ const tr: Strings = {
     privateSource: "özel adresli paketi kabul etmedi: İnternet'e çıkmak için router'da NAT gerekir",
     noDns: "adı çözemedi: DNS sunucusu ayarlı değil",
     portClosed: "paketi düşürdü: o portta dinleyen servis yok",
+    firewall: "paketi içeri almadı: güvenlik duvarı dışarıdan başlatılan konuşmayı engeller",
   },
   event(e) {
     switch (e.type) {
@@ -402,7 +425,9 @@ const tr: Strings = {
       case "dnsResolved":
         return e.ip ? `${e.device}: ${e.name} adresi ${e.ip}` : `${e.device}, ${e.name} adını çözemedi`;
       case "webDone":
-        return e.ok ? `${e.device}, ${e.host} adresindeki ${e.service === "web" ? "sayfayı açtı" : `${e.service === "ftp" ? "FTP" : "e-posta"} sunucusuna bağlandı`}` : `${e.device}, ${e.host} adresine bağlanamadı`;
+        return e.ok ? `${e.device}, ${e.host} adresindeki ${e.service === "web" ? "sayfayı açtı" : `${SERVICE_TR[e.service]} sunucusundan cevap aldı`}` : `${e.device}, ${e.host} adresine bağlanamadı`;
+      case "apJoined":
+        return e.controller ? `${e.device}, ${e.controller} denetleyicisine katıldı` : `${e.device} denetleyici bulamadı: kablosuz yayını kapalı`;
       case "stpRoot":
         return `STP: kök switch ${e.device}`;
       case "stpBlocked":
@@ -463,7 +488,7 @@ const tr: Strings = {
 };
 
 const en: Strings = {
-  kind: { pc: "Computer", laptop: "Laptop", server: "Server", cloud: "Internet", router: "Router", switch: "Switch", ap: "Access point", hub: "Hub", modem: "Modem", phone: "Phone", tablet: "Tablet", printer: "Printer", mesh: "Mesh node", powerline: "Powerline adapter", repeater: "Repeater", bridge: "Bridge" },
+  kind: { pc: "Computer", laptop: "Laptop", server: "Server", cloud: "Internet", router: "Router", switch: "Switch", ap: "Access point", hub: "Hub", modem: "Modem", phone: "Phone", tablet: "Tablet", printer: "Printer", mesh: "Mesh node", powerline: "Powerline adapter", repeater: "Repeater", bridge: "Bridge", l3switch: "L3 switch", homerouter: "Wireless router", firewall: "Firewall", wlc: "Wireless controller", lap: "Lightweight AP" },
   cable: {
     coax: "Coaxial",
     cat5: "Cat5 copper (100 Mb/s)",
@@ -548,6 +573,14 @@ const en: Strings = {
   removeActivity: "Remove activity",
   score: (passed, total) => `${passed} of ${total} goals done`,
   secondary: "Extra addresses (a second network on one port)",
+  svis: "VLAN interfaces (the device's address in that network)",
+  svisHint: "VLAN number and address. Example: Vlan10 10.0.10.254/24",
+  ipRouting: "Route between VLANs (ip routing)",
+  routedPort: "Routed port (gets its own IP address)",
+  ntpServer: "Time server on (NTP)",
+  tftpServer: "TFTP server on",
+  lapJoined: (controller) => `Joined controller ${controller}; the network name and key come from it.`,
+  lapOrphan: "No controller found: wireless is off. A powered wireless controller must be on the same network.",
   deviceName: "Device name (click to change)",
   badName: "This name cannot be used: it must not be empty, contain spaces, or belong to another device.",
   room: "Room",
@@ -629,6 +662,8 @@ const en: Strings = {
       ? `ARP request: who has ${p.targetIp}?`
       : p.type === "arpReply"
         ? `ARP reply: ${p.senderIp} is here`
+        : p.type === "capwap"
+          ? p.join ? "Controller accepted the access point" : "Access point is looking for a controller"
         : p.type === "bpdu"
           ? `STP announcement: root ${p.root}`
           : p.type === "routeUpdate"
@@ -647,8 +682,8 @@ const en: Strings = {
                   rst: "TCP connection refused (RST)",
                   httpGet: "HTTP page request",
                   httpOk: "HTTP response: 200 OK",
-                  hello: `${p.body.app.type === "hello" && p.body.app.service === "ftp" ? "FTP" : "Mail"} session request`,
-                  ready: `${p.body.app.type === "ready" && p.body.app.service === "ftp" ? "FTP" : "Mail"} server ready (220)`,
+                  hello: `${"service" in p.body.app ? SERVICE_EN[p.body.app.service] : ""} request`,
+                  ready: `${"service" in p.body.app ? SERVICE_EN[p.body.app.service] : ""} server answered`,
                 }[p.body.app.type]
               }${"name" in p.body.app ? `: ${p.body.app.name}${p.body.app.type === "dnsAnswer" ? ` = ${p.body.app.ip ?? "not found"}` : ""}` : ""} ${p.src} → ${p.dst}`
             : p.body.type === "timeExceeded"
@@ -669,6 +704,7 @@ const en: Strings = {
     privateSource: "rejected a packet from a private address: reaching the Internet needs NAT on the router",
     noDns: "could not resolve the name: no DNS server is configured",
     portClosed: "dropped the packet: nothing listens on that port",
+    firewall: "kept the packet out: the firewall blocks conversations started from outside",
   },
   event(e) {
     switch (e.type) {
@@ -697,7 +733,9 @@ const en: Strings = {
       case "dnsResolved":
         return e.ip ? `${e.device}: ${e.name} is at ${e.ip}` : `${e.device} could not resolve ${e.name}`;
       case "webDone":
-        return e.ok ? `${e.device} ${e.service === "web" ? "opened" : `connected to the ${e.service === "ftp" ? "FTP" : "mail"} server at`} ${e.host}` : `${e.device} could not connect to ${e.host}`;
+        return e.ok ? `${e.device} ${e.service === "web" ? "opened" : `got an answer from the ${SERVICE_EN[e.service]} server at`} ${e.host}` : `${e.device} could not connect to ${e.host}`;
+      case "apJoined":
+        return e.controller ? `${e.device} joined controller ${e.controller}` : `${e.device} found no controller: its wireless is off`;
       case "stpRoot":
         return `STP: root switch is ${e.device}`;
       case "stpBlocked":

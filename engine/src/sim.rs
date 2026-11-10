@@ -71,6 +71,10 @@ pub(crate) struct Sim<'a> {
     probe: Option<(usize, u8)>,
     fetch: Option<Fetch>,
     next_port: u16,
+    /// Güvenlik duvarının dışarı çıkardığı konuşmalar: (karşı adres, kimlik). Cevap bunlardan biriyse içeri girer.
+    flows: Vec<HashSet<(IpAddr, u16)>>,
+    /// Hafif erişim noktasının katıldığı denetleyici.
+    joined: Vec<Option<usize>>,
 }
 
 pub(crate) fn replay<'a>(topo: &'a Topology, cmds: &[Command]) -> Result<Sim<'a>, String> {
@@ -156,19 +160,27 @@ impl<'a> Sim<'a> {
                 .ports
                 .iter()
                 .flat_map(|p| p.subs.iter().map(|s| s.prefix).chain(p.secondary.iter().map(|s| s.prefix)).chain([p.prefix]))
+                .chain(d.svis.iter().map(|s| s.prefix))
                 .chain(d.routes.iter().map(|r| r.prefix))
                 .chain(d.acl.iter().flat_map(|a| [a.src_prefix, a.dst_prefix]));
             let prefixes6 = d.ports.iter().map(|p| p.prefix6).chain(d.routes6.iter().map(|r| r.prefix));
             if prefixes.into_iter().any(|p| p > 32) || prefixes6.into_iter().any(|p| p > 128) {
                 return Err(format!("invalid prefix on {}", d.id));
             }
-            let vlans = d.ports.iter().flat_map(|p| p.subs.iter().map(|s| s.vlan).chain([p.vlan]));
+            let vlans = d.ports.iter().flat_map(|p| p.subs.iter().map(|s| s.vlan).chain([p.vlan])).chain(d.svis.iter().map(|s| s.vlan));
             if vlans.into_iter().any(|v| v == 0 || v > 4094) {
                 return Err(format!("invalid vlan on {}", d.id));
             }
             routes.push(r);
             // DHCP istemcisinin IPv4 adresi açılışta boştur; switch ve hub'ın IP'si olmaz.
             let mut list = Vec::new();
+            if d.kind.hybrid() {
+                // Çok katmanlı cihaz: VLAN arayüzleri iç porta, yönlendirilen portların adresi kendi portuna bağlanır.
+                list.extend(d.svis.iter().map(|s| Iface { port: SVI, vlan: Some(s.vlan), ip: s.ip.into(), prefix: s.prefix }));
+                for (port, p) in d.ports.iter().enumerate().filter(|(_, p)| p.routed) {
+                    list.extend(p.ip.map(|ip| Iface { port, vlan: None, ip: ip.into(), prefix: p.prefix }));
+                }
+            }
             if d.kind.is_host() {
                 for (port, p) in d.ports.iter().enumerate() {
                     if !d.dhcp_client {
@@ -207,6 +219,8 @@ impl<'a> Sim<'a> {
             probe: None,
             fetch: None,
             next_port: 49151,
+            flows: vec![HashSet::new(); n],
+            joined: vec![None; n],
         })
     }
 
@@ -235,22 +249,32 @@ impl<'a> Sim<'a> {
     /// Kablo takılı, iki ucu açık ve (kablosuzsa) ağ adı ile şifre uyuşuyor mu?
     pub fn link_up(&self, dev: usize, port: usize) -> bool {
         let devs = &self.topo.devices;
+        if port == SVI {
+            return devs[dev].powered;
+        }
         let up = |d: usize, p: usize| devs[d].powered && !devs[d].ports[p].shutdown;
+        // Hafif erişim noktası ağ adını denetleyicisinden alır; katılmadıysa kablosuz yayını yoktur.
+        let wifi = |d: usize| match (devs[d].kind, self.joined[d]) {
+            (Kind::Lap, Some(wlc)) => Some(&devs[wlc].wifi),
+            (Kind::Lap, None) => None,
+            _ => Some(&devs[d].wifi),
+        };
         self.peer[dev][port].is_some_and(|(link, other, other_port)| {
             let cable = &self.topo.links[link].cable;
-            cable != CONSOLE_CABLE && (cable != WIRELESS_CABLE || devs[dev].wifi == devs[other].wifi) && up(dev, port) && up(other, other_port)
+            cable != CONSOLE_CABLE && (cable != WIRELESS_CABLE || (wifi(dev).is_some() && wifi(dev) == wifi(other))) && up(dev, port) && up(other, other_port)
         })
     }
 
     /// Açılış: STP ağacını kur, RIP rotalarını paylaş, DHCP istemcileri adres istesin.
     fn boot(&mut self) {
         self.stp();
+        self.capwap();
         // OSPF önce: aynı ağ iki protokolden de öğrenilirse OSPF rotası kullanılır.
         self.routing(RouteProto::Ospf);
         self.routing(RouteProto::Rip);
         // Router'lar IPv6 öneklerini duyurur; otomatik adres isteyen istemciler adresini bundan üretir.
         for dev in 0..self.topo.devices.len() {
-            if self.topo.devices[dev].kind != Kind::Router {
+            if !self.topo.devices[dev].routes_packets() {
                 continue;
             }
             for i in self.ifaces[dev].clone() {
@@ -273,12 +297,32 @@ impl<'a> Sim<'a> {
         self.run();
     }
 
+    // shortcut: hafif erişim noktası denetleyiciyi yalnızca aynı ağda (yayınla) arar ve açılışta bir kez dener;
+    // başka ağdaki denetleyici (DHCP seçeneği, DNS) ya da sonradan katılma gerekirse gerçek keşfe geç.
+    fn capwap(&mut self) {
+        let laps: Vec<usize> = (0..self.topo.devices.len()).filter(|&i| self.topo.devices[i].kind == Kind::Lap && self.topo.devices[i].powered).collect();
+        for &dev in &laps {
+            for port in 0..self.peer[dev].len() {
+                if self.topo.links.get(self.peer[dev][port].map_or(usize::MAX, |p| p.0)).is_some_and(|l| l.cable != WIRELESS_CABLE) {
+                    self.send(0, dev, port, Frame { src: mac_of(dev, port), dst: BROADCAST.into(), vlan: None, payload: Payload::Capwap { join: false } });
+                }
+            }
+        }
+        self.run();
+        for dev in laps {
+            if self.joined[dev].is_none() {
+                let device = self.id(dev);
+                self.push(0, Ev::ApJoined { device, controller: None });
+            }
+        }
+    }
+
     // shortcut: ağaç açılışta bir kez hesaplanır (BPDU ve yakınsama süresi yok, kök = adı en küçük switch);
     // öncelik ayarı ya da canlı kablo kopması gerekirse gerçek STP'ye geç.
     // Yol maliyeti = köke giderken çıkılan portların `cost` toplamı (`spanning-tree cost`).
     fn stp(&mut self) {
         let devs = &self.topo.devices;
-        let is_sw = |i: usize| devs[i].kind == Kind::Switch && devs[i].stp && devs[i].powered;
+        let is_sw = |i: usize| devs[i].kind.tags() && devs[i].stp && devs[i].powered;
         let mut depth = vec![usize::MAX; devs.len()];
         let mut root_of = vec![0; devs.len()];
         let mut parent: HashMap<usize, usize> = HashMap::new();
@@ -349,13 +393,13 @@ impl<'a> Sim<'a> {
     fn routing(&mut self, proto: RouteProto) {
         let devs = &self.topo.devices;
         let ospf = proto == RouteProto::Ospf;
-        let on = |i: usize| devs[i].kind == Kind::Router && devs[i].powered && if ospf { devs[i].ospf } else { devs[i].rip };
+        let on = |i: usize| devs[i].routes_packets() && devs[i].powered && if ospf { devs[i].ospf } else { devs[i].rip };
         let routers: Vec<usize> = (0..devs.len()).filter(|&i| on(i)).collect();
         // Yalnızca IPv4 arayüzleri; her biri adresiyle birlikte tutulur.
         let live: Vec<Vec<(Iface, Ipv4Addr)>> = (0..devs.len())
             .map(|r| self.ifaces[r].iter().filter(|i| self.link_up(r, i.port)).filter_map(|i| v4(i.ip).map(|a| (*i, a))).collect())
             .collect();
-        let cost = |r: usize, i: &Iface| if ospf { devs[r].ports[i.port].cost.max(1) } else { 1 };
+        let cost = |r: usize, i: &Iface| if ospf { devs[r].ports.get(i.port).map_or(10, |p| p.cost.max(1)) } else { 1 };
         // table[router]: (ağ, önek) → (uzaklık, sonraki atlama)
         let mut table: Vec<BTreeMap<(u32, u8), (u32, Option<Ipv4Addr>)>> = vec![BTreeMap::new(); devs.len()];
         let mut neighbors = Vec::new();
@@ -483,7 +527,7 @@ impl<'a> Sim<'a> {
                 if let Some(src) = src {
                     self.fetch = Some(Fetch { dev, host: host.clone(), service: *service });
                     match host.parse::<IpAddr>() {
-                        Ok(ip) => self.tcp_syn(t0, dev, src, ip, service.port()),
+                        Ok(ip) => self.open(t0, dev, src, ip, *service),
                         Err(_) => self.dns_query(t0, dev, src, host),
                     }
                     self.run();
@@ -503,12 +547,26 @@ impl<'a> Sim<'a> {
         self.ip_out(t, dev, Packet { src, dst: server.into(), ttl: INITIAL_TTL, body });
     }
 
+    /// Servise ilk adım: UDP servislerinde tek istek, TCP servislerinde bağlantı kurma.
+    fn open(&mut self, t: u32, dev: usize, src: IpAddr, dst: IpAddr, service: Service) {
+        if !service.udp() {
+            return self.tcp_syn(t, dev, src, dst, service.port());
+        }
+        let body = Body::Udp { sport: self.ephemeral(), dport: service.port(), app: App::Hello { service } };
+        self.ip_out(t, dev, Packet { src, dst, ttl: INITIAL_TTL, body });
+    }
+
     fn tcp_syn(&mut self, t: u32, dev: usize, src: IpAddr, dst: IpAddr, dport: u16) {
         let body = Body::Tcp { sport: self.ephemeral(), dport, app: App::Syn };
         self.ip_out(t, dev, Packet { src, dst, ttl: INITIAL_TTL, body });
     }
 
     fn send(&mut self, t: u32, dev: usize, port: usize, frame: Frame) {
+        // VLAN arayüzünden çıkan çerçeve cihazın kendi köprüsüne verilir (kabloda görünen bir atlama değildir).
+        if port == SVI {
+            let vlan = frame.vlan.unwrap_or(1);
+            return self.bridge_out(t, dev, None, vlan, frame);
+        }
         let Some((link, other, other_port)) = self.peer[dev][port] else { return };
         if !self.link_up(dev, port) {
             // Switch taşırırken kapalı portları sessizce atlar; ana makine için bu bir hatadır.
@@ -546,6 +604,13 @@ impl<'a> Sim<'a> {
             return self.drop(t, dev, DropReason::NoRoute);
         };
         let my_mac = mac_of(dev, iface.port);
+        // Güvenlik duvarı dış porttan çıkardığı konuşmayı not eder; cevabı ancak böyle içeri alır.
+        let fw = &self.topo.devices[dev];
+        if fw.kind == Kind::Firewall && fw.ports.get(iface.port).is_some_and(|p| fw.nat_outside.as_deref() == Some(&p.name)) {
+            if let Some(id) = ident(&pkt.body, true) {
+                self.flows[dev].insert((pkt.dst, id));
+            }
+        }
         if let Some(mac) = self.arp[dev].get(&hop).cloned() {
             let payload = Payload::Ip { src: pkt.src, dst: pkt.dst, ttl: pkt.ttl, body: pkt.body };
             return self.send(t, dev, iface.port, Frame { src: my_mac, dst: mac, vlan: iface.vlan, payload });
@@ -567,6 +632,18 @@ impl<'a> Sim<'a> {
         while let Some((t, dev, port, frame)) = self.queue.pop_front() {
             match self.topo.devices[dev].kind {
                 Kind::Switch | Kind::Ap | Kind::Modem | Kind::Mesh | Kind::Powerline | Kind::Bridge => self.on_bridge(t, dev, port, frame),
+                Kind::L3Switch | Kind::HomeRouter if self.topo.devices[dev].ports[port].routed => self.on_host(t, dev, port, frame),
+                Kind::L3Switch | Kind::HomeRouter => self.on_bridge(t, dev, port, frame),
+                // Denetleyicinin kabulü erişim noktasının kendisine gelir; geri kalan her şeyi köprüler.
+                Kind::Lap if frame.payload == (Payload::Capwap { join: true }) && frame.dst == mac_of(dev, port) => {
+                    let controller = (0..self.topo.devices.len()).find(|&i| self.topo.devices[i].kind == Kind::Wlc && frame.src.starts_with(&mac_of(i, 0)[..14]));
+                    if self.joined[dev].is_none() {
+                        self.joined[dev] = controller;
+                        let device = self.id(dev);
+                        self.push(t, Ev::ApJoined { device, controller: controller.map(|c| self.id(c)) });
+                    }
+                }
+                Kind::Lap => self.on_bridge(t, dev, port, frame),
                 Kind::Hub | Kind::Repeater => {
                     for p in 0..self.peer[dev].len() {
                         if p != port {
@@ -590,7 +667,7 @@ impl<'a> Sim<'a> {
         }
         let topo = self.topo;
         let d = &topo.devices[dev];
-        let tagging = d.kind == Kind::Switch;
+        let tagging = d.kind.tags();
         let vlan = match (tagging, d.ports[in_port].trunk, frame.vlan) {
             (false, ..) => 1,
             (true, true, tag) => tag.unwrap_or(1),
@@ -601,9 +678,27 @@ impl<'a> Sim<'a> {
             let (device, port) = (self.id(dev), d.ports[in_port].name.clone());
             self.push(t, Ev::MacLearned { device, mac: frame.src.clone(), port, vlan });
         }
-        let allowed = |p: usize| p != in_port && (!tagging || d.ports[p].trunk || d.ports[p].vlan == vlan);
+        // Çok katmanlı cihaz: bu VLAN'da arayüzü varsa kendisine gelen ve yayın çerçevelerini yukarı (L3) alır.
+        if d.kind.hybrid() && self.ifaces[dev].iter().any(|i| i.port == SVI && i.vlan == Some(vlan)) {
+            let mine = frame.dst == mac_of(dev, SVI);
+            if mine || frame.dst == BROADCAST || frame.dst.starts_with("33:33") {
+                self.on_host(t, dev, SVI, Frame { vlan: Some(vlan), ..frame.clone() });
+            }
+            if mine {
+                return;
+            }
+        }
+        self.bridge_out(t, dev, Some(in_port), vlan, frame);
+    }
+
+    /// Köprünün iletme adımı: hedef MAC biliniyorsa o porta, bilinmiyorsa VLAN'daki bütün portlara.
+    fn bridge_out(&mut self, t: u32, dev: usize, in_port: Option<usize>, vlan: u16, frame: Frame) {
+        let topo = self.topo;
+        let d = &topo.devices[dev];
+        let tagging = d.kind.tags();
+        let allowed = |p: usize| Some(p) != in_port && !d.ports[p].routed && (!tagging || d.ports[p].trunk || d.ports[p].vlan == vlan);
         let outs: Vec<usize> = match self.mac_table[dev].get(&(vlan, frame.dst.clone())).copied() {
-            Some(p) if p == in_port => return self.drop(t, dev, DropReason::SamePort),
+            Some(p) if Some(p) == in_port => return self.drop(t, dev, DropReason::SamePort),
             Some(p) if allowed(p) => vec![p],
             Some(_) => vec![],
             None => (0..d.ports.len()).filter(|&p| allowed(p)).collect(),
@@ -622,11 +717,18 @@ impl<'a> Sim<'a> {
         if matches!(frame.payload, Payload::Bpdu { .. } | Payload::RouteUpdate { .. }) {
             return;
         }
+        // Denetleyici arayan erişim noktasına yalnızca denetleyici cevap verir.
+        if let Payload::Capwap { join } = frame.payload {
+            if !join && self.topo.devices[dev].kind == Kind::Wlc {
+                self.send(t, dev, port, Frame { src: my_mac, dst: frame.src, vlan: frame.vlan, payload: Payload::Capwap { join: true } });
+            }
+            return;
+        }
         // 33:33 ile başlayan hedefler IPv6 çok noktaya yayınıdır; herkes dinler.
         if frame.dst != my_mac && frame.dst != BROADCAST && !frame.dst.starts_with("33:33") {
             return self.drop(t, dev, DropReason::NotForMe);
         }
-        if matches!(frame.payload, Payload::Dhcp { .. }) && frame.vlan.is_none() {
+        if matches!(frame.payload, Payload::Dhcp { .. }) && (frame.vlan.is_none() || port == SVI) {
             return self.on_dhcp(t, dev, port, frame);
         }
         if let Payload::RouterAdvert { prefix, prefix_len, router } = frame.payload {
@@ -678,7 +780,7 @@ impl<'a> Sim<'a> {
     // shortcut: bağlantı-yerel (fe80::) adresler ve yinelenen adres denetimi yok; duyuruyu router'ın genel adresi gönderir.
     fn on_router_advert(&mut self, t: u32, dev: usize, port: usize, prefix: Ipv6Addr, prefix_len: u8, router: Ipv6Addr) {
         let d = &self.topo.devices[dev];
-        if !d.ip6_auto || d.kind == Kind::Router || self.ifaces[dev].iter().any(|i| i.port == port && i.ip.is_ipv6()) {
+        if !d.ip6_auto || d.routes_packets() || self.ifaces[dev].iter().any(|i| i.port == port && i.ip.is_ipv6()) {
             return;
         }
         // MAC 02:00:00:00:DD:PP → arayüz kimliği ::ff:fe00:DDPP (EUI-64).
@@ -697,6 +799,9 @@ impl<'a> Sim<'a> {
             return self.drop(t, dev, DropReason::PrivateSource);
         }
         let outside = d.nat_outside.as_deref().and_then(|name| d.ports.iter().position(|p| p.name == name));
+        if d.kind == Kind::Firewall && Some(iface.port) == outside && !ident(&pkt.body, false).is_some_and(|id| self.flows[dev].contains(&(pkt.src, id))) {
+            return self.drop(t, dev, DropReason::Firewall);
+        }
         // NAT yalnızca IPv4'te çalışır (IPv6'da her cihazın genel adresi vardır).
         let outside_ip = outside.and_then(|p| self.ifaces[dev].iter().find(|i| i.port == p && i.vlan.is_none() && i.ip.is_ipv4())).map(|i| i.ip);
         // Dönen paket: NAT tablosunda karşılığı varsa hedefi içerideki cihaza geri çevir.
@@ -711,7 +816,7 @@ impl<'a> Sim<'a> {
         if d.kind == Kind::Cloud || self.ifaces[dev].iter().any(|i| i.ip == dst) {
             return self.deliver(t, dev, pkt);
         }
-        if d.kind != Kind::Router {
+        if !d.routes_packets() {
             return self.drop(t, dev, DropReason::NotForMe);
         }
         if ttl <= 1 {
@@ -721,7 +826,7 @@ impl<'a> Sim<'a> {
             }
             return;
         }
-        let filtered = d.acl_ports.is_empty() || d.acl_ports.contains(&d.ports[iface.port].name);
+        let filtered = d.acl_ports.is_empty() || d.ports.get(iface.port).is_some_and(|p| d.acl_ports.contains(&p.name));
         // Erişim listesi IPv4 kurallarından oluşur; IPv6 paketlerine uygulanmaz.
         if let (true, Some(s4), Some(d4)) = (filtered, v4(src), v4(dst)) {
             if !acl_allows(d, s4, d4, &pkt.body) {
@@ -775,7 +880,7 @@ impl<'a> Sim<'a> {
                 self.push(t, Ev::DnsResolved { device, name: name.clone(), ip });
                 if let (Some(ip), Some((host, service))) = (ip, fetching) {
                     if host == name {
-                        self.tcp_syn(t, dev, dst, ip.into(), service.port());
+                        self.open(t, dev, dst, ip.into(), service);
                     }
                 }
             }
@@ -792,6 +897,18 @@ impl<'a> Sim<'a> {
                     _ => {}
                 }
             }
+            Body::Udp { sport, dport, app: App::Hello { service } } => {
+                let serving = d.kind == Kind::Cloud || (service == Service::Ntp && d.ntp) || (service == Service::Tftp && d.tftp);
+                if !serving || dport != service.port() {
+                    return self.drop(t, dev, DropReason::PortClosed);
+                }
+                self.ip_out(t, dev, reply(Body::Udp { sport: dport, dport: sport, app: App::Ready { service } }));
+            }
+            Body::Udp { app: App::Ready { .. }, .. } => {
+                if let Some((host, service)) = fetching {
+                    self.push(t, Ev::WebDone { device, host, service, ok: true });
+                }
+            }
             Body::Udp { .. } => self.drop(t, dev, DropReason::PortClosed),
         }
     }
@@ -802,14 +919,16 @@ impl<'a> Sim<'a> {
         let d = &topo.devices[dev];
         let my_mac = mac_of(dev, port);
         let sender = frame.src;
+        // VLAN arayüzünden gelen istek aynı VLAN'a cevaplanır; düz portta etiket yoktur.
+        let vlan = frame.vlan.filter(|_| port == SVI);
         let Payload::Dhcp { op, client, ip, prefix, gateway, dns, server, relay } = frame.payload else { return };
         // DHCP IPv4 içindir: bu porttaki IPv4 arayüzü ve adresi.
-        let iface = self.ifaces[dev].iter().copied().find(|i| i.port == port && i.vlan.is_none() && i.ip.is_ipv4());
+        let iface = self.ifaces[dev].iter().copied().find(|i| i.port == port && i.vlan == vlan && i.ip.is_ipv4());
         let my_ip = iface.and_then(|i| v4(i.ip)).unwrap_or(Ipv4Addr::UNSPECIFIED);
         match op {
             DhcpOp::Discover | DhcpOp::Request => {
                 // Aktarma: router isteği kendi adresini ekleyerek sunucunun bulunduğu ağa iletir.
-                if let (Kind::Router, None, Some(helper), Some(iface), None) = (d.kind, d.dhcp_pool, d.dhcp_relay, iface, relay) {
+                if let (true, None, Some(helper), Some(iface), None) = (d.routes_packets(), d.dhcp_pool, d.dhcp_relay, iface, relay) {
                     if let Some((out, _)) = self.route(dev, helper.into()) {
                         let payload = Payload::Dhcp { op, client, ip, prefix: iface.prefix, gateway, dns, server, relay: Some(my_ip) };
                         self.send(t, dev, out.port, Frame { src: mac_of(dev, out.port), dst: BROADCAST.into(), vlan: out.vlan, payload });
@@ -835,14 +954,14 @@ impl<'a> Sim<'a> {
                     client: client.clone(),
                     ip: Some(offer),
                     prefix: net_prefix,
-                    gateway: relay.or(if d.kind == Kind::Router { Some(my_ip) } else { d.gateway }),
+                    gateway: relay.or(if d.routes_packets() { Some(my_ip) } else { d.gateway }),
                     // Sunucu kendi DNS ayarını dağıtır; kendisi DNS sunucusuysa kendi adresini verir.
                     dns: d.dns.or((!d.dns_records.is_empty()).then_some(my_ip)),
                     server: Some(my_ip),
                     relay,
                 };
                 let dst = if relay.is_some() { sender } else { client };
-                self.send(t, dev, port, Frame { src: my_mac, dst, vlan: None, payload });
+                self.send(t, dev, port, Frame { src: my_mac, dst, vlan, payload });
             }
             // Aktaran router, sunucunun cevabını istemcinin ağına geri taşır.
             DhcpOp::Offer | DhcpOp::Ack if relay.is_some_and(|r| self.ifaces[dev].iter().any(|i| i.ip == IpAddr::V4(r))) => {

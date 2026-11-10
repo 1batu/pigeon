@@ -49,11 +49,29 @@ pub enum Kind {
     Repeater,
     /// Köprü: iki portlu, VLAN bilmeyen switch.
     Bridge,
+    /// Çok katmanlı switch: switch gibi köprüler, VLAN arayüzleri (SVI) üzerinden yönlendirir.
+    L3Switch,
+    /// Kablosuz ev router'ı: LAN portları ve kablosuz tek ağda köprülenir, Internet portuna NAT ile yönlendirilir.
+    HomeRouter,
+    /// Durum bilgili güvenlik duvarı: router gibi yönlendirir; dış porttan yalnızca içeriden başlatılan konuşmaların cevabı girer.
+    Firewall,
+    /// Kablosuz denetleyici: ağ adı ve şifresi burada tutulur, hafif erişim noktaları ayarını buradan alır.
+    Wlc,
+    /// Hafif erişim noktası: bir denetleyiciye katılana kadar kablosuz yayın yapmaz.
+    Lap,
 }
 
 impl Kind {
     pub fn is_host(self) -> bool {
-        !matches!(self, Kind::Switch | Kind::Ap | Kind::Hub | Kind::Modem | Kind::Mesh | Kind::Powerline | Kind::Repeater | Kind::Bridge)
+        !matches!(self, Kind::Switch | Kind::Ap | Kind::Hub | Kind::Modem | Kind::Mesh | Kind::Powerline | Kind::Repeater | Kind::Bridge | Kind::L3Switch | Kind::HomeRouter | Kind::Lap)
+    }
+    /// Hem köprüleyen hem yönlendirebilen cihaz mı?
+    pub fn hybrid(self) -> bool {
+        matches!(self, Kind::L3Switch | Kind::HomeRouter)
+    }
+    /// VLAN etiketi bilen switch mi?
+    pub fn tags(self) -> bool {
+        matches!(self, Kind::Switch | Kind::L3Switch)
     }
 }
 
@@ -98,6 +116,9 @@ pub struct Port {
     /// Yol maliyeti: router'da OSPF, switch'te STP kullanır; küçük olan yol tercih edilir.
     #[serde(default = "cost10")]
     pub cost: u32,
+    /// Yönlendirilen port (`no switchport`): çok katmanlı cihazda köprüye katılmaz, kendi IP'si olur.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub routed: bool,
     /// Aynı porttaki ek IPv4 adresleri (yalnızca router; `ip address … secondary`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secondary: Vec<Addr>,
@@ -217,6 +238,10 @@ pub struct Device {
     pub ftp: bool,
     #[serde(default)]
     pub mail: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ntp: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tftp: bool,
     /// DHCP aktarma: bu router'a gelen adres istekleri bu sunucuya iletilir.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dhcp_relay: Option<Ipv4Addr>,
@@ -233,6 +258,12 @@ pub struct Device {
     /// Kablosuz ağ adı ve şifresi; erişim noktası ile istemcide aynı olmalı.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wifi: Option<Wifi>,
+    /// VLAN arayüzleri (SVI): çok katmanlı cihazın o VLAN'daki adresi.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub svis: Vec<SubIf>,
+    /// `ip routing`: çok katmanlı switch VLAN'lar arasında yönlendirsin mi?
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ip_routing: bool,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -276,6 +307,10 @@ pub enum Service {
     Web,
     Ftp,
     Mail,
+    /// Saat eşitleme (UDP 123).
+    Ntp,
+    /// Basit dosya aktarımı (UDP 69).
+    Tftp,
 }
 
 impl Service {
@@ -284,7 +319,13 @@ impl Service {
             Service::Web => 80,
             Service::Ftp => 21,
             Service::Mail => 25,
+            Service::Ntp => 123,
+            Service::Tftp => 69,
         }
+    }
+    /// Bağlantı kurmadan, tek UDP istek-cevabıyla çalışan servis mi?
+    pub fn udp(self) -> bool {
+        matches!(self, Service::Ntp | Service::Tftp)
     }
 }
 
@@ -348,6 +389,8 @@ pub enum Payload {
     Bpdu { root: String },
     /// Router'ların bildiği ağları komşularına duyurduğu ileti.
     RouteUpdate { proto: RouteProto, routes: usize },
+    /// Hafif erişim noktasının denetleyici araması (`join` yok) ve denetleyicinin kabulü (`join` var).
+    Capwap { join: bool },
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -385,6 +428,8 @@ pub enum DropReason {
     NoDns,
     /// O portta dinleyen servis yok.
     PortClosed,
+    /// Güvenlik duvarı: dışarıdan başlatılan konuşma içeri alınmaz.
+    Firewall,
 }
 
 /// Her olay `t` anında olur; `transmit` kabloda t → t+1 arasında yol alır.
@@ -416,9 +461,21 @@ pub enum Ev {
     WebDone { device: String, host: String, service: Service, ok: bool },
     StpRoot { device: String },
     StpBlocked { device: String, port: String },
+    /// Hafif erişim noktası denetleyiciye katıldı (`controller` var) ya da denetleyici bulamadı (yok).
+    ApJoined { device: String, controller: Option<String> },
     /// Tracert adımı; `from` yoksa o adımda cevap gelmedi.
     TraceHop { device: String, hop: u8, from: Option<IpAddr> },
     TraceDone { device: String, reached: bool },
+}
+
+/// Çok katmanlı cihazın iç portu: VLAN arayüzleri (SVI) köprüye bu sanal porttan bağlanır.
+pub const SVI: usize = 255;
+
+impl Device {
+    /// Başkasına ait paketi iletir mi?
+    pub fn routes_packets(&self) -> bool {
+        matches!(self.kind, Kind::Router | Kind::HomeRouter | Kind::Firewall) || (self.kind == Kind::L3Switch && self.ip_routing)
+    }
 }
 
 pub fn mac_of(device: usize, port: usize) -> String {

@@ -779,3 +779,125 @@ fn home_devices_carry_traffic_end_to_end() {
     let r = exec(&t, &[], "MESH1", Session::default(), "ping 10.0.0.1").unwrap();
     assert_eq!(r.output, ["This device has no console."]);
 }
+
+#[test]
+fn layer3_switch_routes_between_vlans_and_routed_ports() {
+    let ports: Vec<String> = (1..=4).map(|i| format!(r#"{{"name":"Gi0/{i}"}}"#)).collect();
+    let mls = format!(r#"{{"id":"MLS1","kind":"l3switch","ports":[{}]}}"#, ports.join(","));
+    let gw = |n: u8| format!(r#","gateway":"10.0.{n}.254""#);
+    let mut t = net(
+        &[pc("PC1", "10.0.10.1", &gw(10)), pc("PC2", "10.0.20.2", &gw(20)), pc("PC3", "10.0.30.3", &gw(30)), mls],
+        &[link("PC1", "eth0", "MLS1", "Gi0/1"), link("PC2", "eth0", "MLS1", "Gi0/2"), link("PC3", "eth0", "MLS1", "Gi0/3")],
+    );
+    run(
+        &mut t,
+        "MLS1",
+        &[
+            "en", "conf t", "vlan 10,20", "exit",
+            "int gi0/1", "switchport access vlan 10", "int gi0/2", "switchport access vlan 20",
+            "int vlan 10", "ip address 10.0.10.254 255.255.255.0", "interface vlan20", "ip address 10.0.20.254 255.255.255.0",
+            "int gi0/3", "no switchport", "ip address 10.0.30.254 255.255.255.0", "end",
+        ],
+    );
+    assert_eq!(t.devices[3].svis.len(), 2);
+    // VLAN arayüzü cevap verir ama `ip routing` yokken öteki VLAN'a geçiş olmaz.
+    assert!(ok(&simulate(&t, &[ping("10.0.10.254")]).unwrap()));
+    assert!(!ok(&simulate(&t, &[ping("10.0.20.2")]).unwrap()));
+    let brief = run(&mut t, "MLS1", &["en", "conf t", "ip routing", "end", "show ip interface brief"]);
+    assert!(brief.iter().any(|l| l.starts_with("Vlan10") && l.contains("10.0.10.254/24")), "{brief:?}");
+    assert!(ok(&simulate(&t, &[ping("10.0.20.2")]).unwrap()));
+    assert!(ok(&simulate(&t, &[ping("10.0.30.3")]).unwrap()));
+    let routes = run(&mut t, "MLS1", &["show ip route"]);
+    assert!(routes.iter().any(|l| l == "C   10.0.20.0/24 is directly connected, Vlan20"), "{routes:?}");
+    let config = run(&mut t, "MLS1", &["show running-config"]);
+    for line in ["interface Vlan10", " no switchport", "ip routing"] {
+        assert!(config.iter().any(|l| l == line), "{line}: {config:?}");
+    }
+}
+
+/// Ev router'ı: kablolu ve kablosuz istemciler aynı ağda, adresleri DHCP'den, İnternet'e NAT ile çıkış.
+#[test]
+fn home_router_serves_dhcp_bridges_wifi_and_nats_to_the_internet() {
+    let wr = r#"{"id":"WR1","kind":"homerouter","ports":[{"name":"Internet","routed":true,"ip":"203.0.113.2"},{"name":"LAN1"},{"name":"LAN2"},{"name":"wlan0"}],
+        "svis":[{"vlan":1,"ip":"192.168.1.1","prefix":24}],"dhcpPool":{"start":"192.168.1.100","end":"192.168.1.110"},"natOutside":"Internet","gateway":"203.0.113.1"}"#;
+    let client = r#"{"id":"PC1","kind":"pc","ports":[{"name":"eth0"}],"dhcpClient":true}"#;
+    let phone = r#"{"id":"TEL1","kind":"phone","ports":[{"name":"wlan0"}],"dhcpClient":true}"#;
+    let t = net(
+        &[client.into(), phone.into(), wr.into(), host("NET", "cloud", "203.0.113.1", "")],
+        &[
+            link("PC1", "eth0", "WR1", "LAN1"),
+            r#"{"a":"TEL1","aPort":"wlan0","b":"WR1","bPort":"wlan0","cable":"wireless"}"#.into(),
+            link("WR1", "Internet", "NET", "eth0"),
+        ],
+    );
+    let ev = simulate(&t, &[]).unwrap();
+    let mut leases: Vec<String> = ev
+        .iter()
+        .filter_map(|e| match &e.kind {
+            Ev::DhcpBound { ip, gateway: Some(gw), .. } if gw.to_string() == "192.168.1.1" => Some(ip.to_string()),
+            _ => None,
+        })
+        .collect();
+    leases.sort();
+    assert_eq!(leases, ["192.168.1.100", "192.168.1.101"]);
+    // Aynı ağdaki kablosuz cihaza ve İnternet'e ulaşılır; dışarı çıkan paketin kaynağı router'ın dış adresidir.
+    let phone_ip = ev.iter().find_map(|e| match &e.kind { Ev::DhcpBound { device, ip, .. } if device == "TEL1" => Some(ip.to_string()), _ => None }).unwrap();
+    assert!(ok(&simulate(&t, &[ping(&phone_ip)]).unwrap()));
+    let ev = simulate(&t, &[ping("8.8.8.8")]).unwrap();
+    assert!(ok(&ev), "{ev:?}");
+    assert!(ev.iter().any(|e| matches!(&e.kind, Ev::NatTranslated { to, .. } if to.to_string() == "203.0.113.2")));
+}
+
+/// Güvenlik duvarı: içeriden başlatılan konuşmanın cevabı girer, dışarıdan başlatılan giremez.
+#[test]
+fn firewall_lets_replies_in_but_not_new_conversations() {
+    let fw = r#"{"id":"FW1","kind":"firewall","ports":[{"name":"Gi0/0","ip":"10.0.0.254"},{"name":"Gi0/1","ip":"10.0.1.254"}],"natOutside":"Gi0/1"}"#;
+    let t = net(
+        &[pc("PC1", "10.0.0.1", GW), fw.into(), pc("OUT", "10.0.1.2", r#","gateway":"10.0.1.254""#)],
+        &[link("PC1", "eth0", "FW1", "Gi0/0"), link("FW1", "Gi0/1", "OUT", "eth0")],
+    );
+    assert!(ok(&simulate(&t, &[ping("10.0.1.2")]).unwrap()));
+    let ev = simulate(&t, &[Command::Ping { from: "OUT".into(), to: "10.0.0.1".parse().unwrap() }]).unwrap();
+    assert!(!ok(&ev) && dropped(&ev, DropReason::Firewall), "{ev:?}");
+}
+
+#[test]
+fn ntp_and_tftp_answer_over_udp_only_when_enabled() {
+    let server = |extra: &str| format!(r#"{{"id":"SRV","kind":"server","ports":[{{"name":"eth0","ip":"10.0.0.10"}}]{extra}}}"#);
+    let t = |extra: &str| net(&[pc("PC1", "10.0.0.1", ""), server(extra)], &[link("PC1", "eth0", "SRV", "eth0")]);
+    let done = |t: &Topology, service| {
+        let ev = simulate(t, &[Command::Web { from: "PC1".into(), host: "10.0.0.10".into(), service }]).unwrap();
+        ev.iter().any(|e| matches!(e.kind, Ev::WebDone { ok: true, .. }))
+    };
+    assert!(done(&t(r#","ntp":true"#), Service::Ntp));
+    assert!(!done(&t(r#","ntp":true"#), Service::Tftp));
+    assert!(done(&t(r#","tftp":true"#), Service::Tftp));
+    let r = exec(&t(r#","ntp":true"#), &[], "PC1", Session::default(), "ntp 10.0.0.10").unwrap();
+    assert_eq!(r.output, ["Clock synchronized with 10.0.0.10"]);
+}
+
+/// Hafif erişim noktası ancak denetleyiciye katılınca yayın yapar; ağ adı ve şifre denetleyiciden gelir.
+#[test]
+fn lightweight_ap_needs_a_controller_to_serve_wifi() {
+    let wifi = r#""wifi":{"ssid":"okul","key":"gizli"}"#;
+    let lap = r#"{"id":"LAP1","kind":"lap","ports":[{"name":"eth0"},{"name":"wlan0"}]}"#;
+    let laptop = format!(r#"{{"id":"PC1","kind":"laptop","ports":[{{"name":"wlan0","ip":"10.0.0.1"}}],{wifi}}}"#);
+    let wlc = format!(r#"{{"id":"WLC1","kind":"wlc","ports":[{{"name":"eth0","ip":"10.0.0.5"}}],{wifi}}}"#);
+    let air = r#"{"a":"PC1","aPort":"wlan0","b":"LAP1","bPort":"wlan0","cable":"wireless"}"#;
+    let base = |with_wlc: bool| {
+        let mut devices = vec![laptop.clone(), lap.to_string(), sw("SW1", ""), pc("PC2", "10.0.0.2", "")];
+        let mut links = vec![air.to_string(), link("LAP1", "eth0", "SW1", "Fa0/1"), link("PC2", "eth0", "SW1", "Fa0/2")];
+        if with_wlc {
+            devices.push(wlc.clone());
+            links.push(link("WLC1", "eth0", "SW1", "Fa0/3"));
+        }
+        net(&devices, &links)
+    };
+    let ev = simulate(&base(true), &[ping("10.0.0.2")]).unwrap();
+    assert!(ev.iter().any(|e| matches!(&e.kind, Ev::ApJoined { device, controller: Some(c) } if device == "LAP1" && c == "WLC1")));
+    assert!(ok(&ev), "{ev:?}");
+
+    let ev = simulate(&base(false), &[ping("10.0.0.2")]).unwrap();
+    assert!(ev.iter().any(|e| matches!(&e.kind, Ev::ApJoined { controller: None, .. })));
+    assert!(dropped(&ev, DropReason::LinkDown));
+}

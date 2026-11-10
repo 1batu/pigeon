@@ -42,6 +42,17 @@ const PORTS: Record<Kind, string[]> = {
   powerline: ["PLC0", "eth0"],
   repeater: ["P1", "P2"],
   bridge: ["P1", "P2"],
+  l3switch: ["Gi0/1", "Gi0/2", "Gi0/3", "Gi0/4", "Gi0/5", "Gi0/6", "Gi0/7", "Gi0/8", "SFP1", "Console"],
+  homerouter: ["Internet", "LAN1", "LAN2", "LAN3", "LAN4", "wlan0", "wlan1", "wlan2", "wlan3"],
+  firewall: ["Gi0/0", "Gi0/1", "Gi0/2", "Console"],
+  wlc: ["eth0"],
+  lap: ["eth0", "wlan0", "wlan1", "wlan2", "wlan3"],
+};
+
+/** Türün kutudan çıktığı ayar: ev router'ı hazır ağla gelir, güvenlik duvarının dış portu bellidir. */
+const PRESET: Partial<Record<Kind, Partial<Device>>> = {
+  homerouter: { svis: [{ vlan: 1, ip: "192.168.1.1", prefix: 24 }], dhcpPool: { start: "192.168.1.100", end: "192.168.1.199" }, natOutside: "Internet" },
+  firewall: { natOutside: "Gi0/1" },
 };
 
 /** Portun ortamı ve hızı adından anlaşılır. */
@@ -49,7 +60,8 @@ export const portMedia = (name: string): Media =>
   /^wlan/.test(name) ? "wireless" : /^PLC/.test(name) ? "power" : /^Coax/.test(name) ? "coax" : /^SFP/.test(name) ? "fiber" : /^Se/.test(name) ? "serial" : /^(Console|RS232)/.test(name) ? "console" : "copper";
 export const portMbps = (name: string) => ({ wireless: 300, power: 500, fiber: 10000, serial: 2, console: 0, coax: 1000, copper: /^(Fa|P)/.test(name) ? 100 : 1000 })[portMedia(name)];
 
-const newPort = (name: string): Port => ({ name, ip: null, prefix: 24, shutdown: false, vlan: 1, trunk: false, subs: [], cost: 10, ip6: null, prefix6: 64 });
+// Ev router'ının Internet portu köprüye katılmaz, kendi adresiyle yönlendirilir.
+const newPort = (name: string): Port => ({ ...(name === "Internet" ? { routed: true } : {}), name, ip: null, prefix: 24, shutdown: false, vlan: 1, trunk: false, subs: [], cost: 10, ip6: null, prefix6: 64 });
 
 /** Takılabilir modüller: her modül cihaza bir port ekler. Hangi cihaza hangisi takılır burada yazar. */
 export const MODULES: Record<string, { name: (kind: Kind) => string; kinds: Kind[] }> = {
@@ -67,9 +79,13 @@ export function addModule(d: Device, module: string): Device {
   return { ...d, ports: [...d.ports, newPort(`${base}${n}`)] };
 }
 
-const PASSIVE: Kind[] = ["ap", "hub", "modem", "mesh", "powerline", "repeater", "bridge"];
+const PASSIVE: Kind[] = ["ap", "hub", "modem", "mesh", "powerline", "repeater", "bridge", "lap", "homerouter"];
 export const hasConsole = (kind: Kind) => !PASSIVE.includes(kind) && kind !== "printer";
-export const isHost = (kind: Kind) => kind !== "switch" && !PASSIVE.includes(kind);
+export const isHost = (kind: Kind) => kind !== "switch" && kind !== "l3switch" && !PASSIVE.includes(kind);
+/** Router gibi ayarlanan (rota, NAT, erişim listesi) cihazlar. */
+export const isRouter = (kind: Kind) => kind === "router" || kind === "firewall";
+/** Köprüleyip VLAN arayüzüyle yönlendiren cihazlar. */
+export const isHybrid = (kind: Kind) => kind === "l3switch" || kind === "homerouter";
 
 export function newDevice(kind: Kind, id: string, patch: Partial<Device> = {}): Device {
   const base = {
@@ -98,7 +114,7 @@ export function newDevice(kind: Kind, id: string, patch: Partial<Device> = {}): 
     ip6Auto: false,
     wifi: null,
   };
-  return { ...base, ...patch };
+  return { ...base, ...PRESET[kind], ...patch };
 }
 
 /** İlk portun IP'sini ayarlayan kısayol (alıştırmalar ve yeni cihazlar için). */
