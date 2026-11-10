@@ -47,6 +47,7 @@ const PORTS: Record<Kind, string[]> = {
   firewall: ["Gi0/0", "Gi0/1", "Gi0/2", "Console"],
   wlc: ["eth0"],
   lap: ["eth0", "wlan0", "wlan1", "wlan2", "wlan3"],
+  ipphone: ["eth0"],
 };
 
 /** Türün kutudan çıktığı ayar: ev router'ı hazır ağla gelir, güvenlik duvarının dış portu bellidir. */
@@ -138,12 +139,14 @@ export function toTopology(nodes: DeviceNode[], edges: Wire[]): Topology {
 /** Eğitmenin dosyaya koyduğu görev: metin + ulaşılması gereken hedefler. Her hedef ayrı puanlanır. */
 /// `lock`: düzenleme parolasının özeti; varsa etkinlik parolasız değiştirilemez.
 export type Activity = { title: string; text: string; goals: Command[]; lock?: { salt: string; hash: string } };
-export const goalText = (g: Command) => `${g.from} ${g.type} ${"to" in g ? g.to : "host" in g ? g.host : g.name}`;
+/** Komutun hedefi: adres, ad ya da telefon numarası. */
+export const goalTarget = (g: Command) => ("to" in g ? g.to : "host" in g ? g.host : "number" in g ? g.number : g.name);
+export const goalText = (g: Command) => `${g.from} ${g.type} ${goalTarget(g)}`;
 /** "PC1 ping 10.0.0.2" ya da "PC1 web site.com"; tanınmazsa null. */
 export function parseGoal(line: string): Command | null {
   const [from, verb, target, extra] = line.trim().split(/\s+/);
   if (!target || extra) return null;
-  return verb === "ping" ? { type: "ping", from, to: target } : verb === "web" ? { type: "web", from, host: target } : null;
+  return verb === "ping" ? { type: "ping", from, to: target } : verb === "web" ? { type: "web", from, host: target } : verb === "call" ? { type: "call", from, number: target } : null;
 }
 
 // shortcut: mühür, uygulamaya gömülü anahtarlı basit bir sağlama toplamıdır. Dosyayı metin düzenleyiciyle değiştirmeyi yakalar,

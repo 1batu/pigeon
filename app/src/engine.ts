@@ -1,7 +1,7 @@
 // Rust motorunun (WASM) TS tarafı. Tipler engine/src/lib.rs ile birebir aynı tutulmalı.
 import init, { complete as wasmComplete, console as wasmConsole, simulate as wasmSimulate } from "../engine-pkg/engine.js";
 
-export type Kind = "pc" | "laptop" | "server" | "cloud" | "router" | "switch" | "ap" | "hub" | "modem" | "phone" | "tablet" | "printer" | "mesh" | "powerline" | "repeater" | "bridge" | "l3switch" | "homerouter" | "firewall" | "wlc" | "lap";
+export type Kind = "pc" | "laptop" | "server" | "cloud" | "router" | "switch" | "ap" | "hub" | "modem" | "phone" | "tablet" | "printer" | "mesh" | "powerline" | "repeater" | "bridge" | "l3switch" | "homerouter" | "firewall" | "wlc" | "lap" | "ipphone";
 export type SubIf = { vlan: number; ip: string; prefix: number };
 export type Port = { name: string; ip?: string | null; prefix: number; shutdown: boolean; vlan: number; trunk: boolean; subs?: SubIf[]; secondary?: { ip: string; prefix: number }[]; routed?: boolean; cost: number; ip6?: string | null; prefix6: number };
 export type Wifi = { ssid: string; key: string };
@@ -30,6 +30,10 @@ export type Device = {
   mail: boolean;
   ntp?: boolean;
   tftp?: boolean;
+  /** Çağrı yöneticisi (sunucu) ve IP telefonun numarası / yöneticisinin adresi. */
+  telephony?: boolean;
+  number?: string | null;
+  callManager?: string | null;
   /** VLAN arayüzleri (çok katmanlı switch, ev router'ı). */
   svis?: SubIf[];
   ipRouting?: boolean;
@@ -45,7 +49,8 @@ export type Topology = { devices: Device[]; links: Link[] };
 export type Command =
   | { type: "ping" | "trace"; from: string; to: string }
   | { type: "dns"; from: string; name: string }
-  | { type: "web"; from: string; host: string; service?: Service };
+  | { type: "web"; from: string; host: string; service?: Service }
+  | { type: "call"; from: string; number: string };
 export type Service = "web" | "ftp" | "mail" | "ntp" | "tftp";
 
 export type App =
@@ -53,7 +58,8 @@ export type App =
   | { type: "dnsAnswer"; name: string; ip: string | null }
   | { type: "syn" | "synAck" | "rst" | "httpOk" }
   | { type: "httpGet"; host: string }
-  | { type: "hello" | "ready"; service: Service };
+  | { type: "hello" | "ready"; service: Service }
+  | { type: "sip"; op: "register" | "registered" | "invite" | "ok" | "notFound"; number: string; caller: string | null };
 export type Body =
   | { type: "echoRequest" | "echoReply"; seq: number }
   | { type: "timeExceeded" }
@@ -106,6 +112,8 @@ export type SimEvent =
   | { type: "stpRoot"; t: number; device: string }
   | { type: "stpBlocked"; t: number; device: string; port: string }
   | { type: "apJoined"; t: number; device: string; controller: string | null }
+  | { type: "phoneRegistered"; t: number; device: string; number: string; ok: boolean }
+  | { type: "callDone"; t: number; device: string; number: string; ok: boolean }
   | { type: "traceHop"; t: number; device: string; hop: number; from: string | null }
   | { type: "traceDone"; t: number; device: string; reached: boolean };
 

@@ -59,6 +59,8 @@ pub enum Kind {
     Wlc,
     /// Hafif erişim noktası: bir denetleyiciye katılana kadar kablosuz yayın yapmaz.
     Lap,
+    /// IP telefon: çağrı yöneticisine kaydolur, numarayla arar.
+    IpPhone,
 }
 
 impl Kind {
@@ -242,6 +244,14 @@ pub struct Device {
     pub ntp: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tftp: bool,
+    /// Çağrı yöneticisi (sunucu): telefonların numaralarını kaydeder, aramaları yönlendirir.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub telephony: bool,
+    /// IP telefonun numarası ve kaydolacağı çağrı yöneticisinin adresi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_manager: Option<Ipv4Addr>,
     /// DHCP aktarma: bu router'a gelen adres istekleri bu sunucuya iletilir.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dhcp_relay: Option<Ipv4Addr>,
@@ -298,6 +308,8 @@ pub enum Command {
         #[serde(default)]
         service: Service,
     },
+    /// IP telefondan bir numarayı arama.
+    Call { from: String, number: String },
 }
 
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Default)]
@@ -361,6 +373,18 @@ pub enum App {
     /// FTP ya da e-posta oturumu açma isteği ve sunucunun "hazır" cevabı.
     Hello { service: Service },
     Ready { service: Service },
+    /// Telefon sinyalleşmesi: kayıt, arama, kabul, "numara yok". `caller` aramayı başlatan telefonun adresidir.
+    Sip { op: SipOp, number: String, caller: Option<IpAddr> },
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum SipOp {
+    Register,
+    Registered,
+    Invite,
+    Ok,
+    NotFound,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
@@ -459,6 +483,9 @@ pub enum Ev {
     DnsResolved { device: String, name: String, ip: Option<Ipv4Addr> },
     /// Web isteği sonucu.
     WebDone { device: String, host: String, service: Service, ok: bool },
+    /// IP telefonun çağrı yöneticisine kaydı (açılışta).
+    PhoneRegistered { device: String, number: String, ok: bool },
+    CallDone { device: String, number: String, ok: bool },
     StpRoot { device: String },
     StpBlocked { device: String, port: String },
     /// Hafif erişim noktası denetleyiciye katıldı (`controller` var) ya da denetleyici bulamadı (yok).

@@ -97,6 +97,7 @@ function FrameView({ s, e }: { s: S; e: Transmit }) {
       if (app.type === "dnsQuery" || app.type === "dnsAnswer") layers.push(["DNS", [["Name", app.name], ...(app.type === "dnsAnswer" ? [["Address", app.ip ?? "—"] as const] : [])]]);
       else if (app.type === "httpGet") layers.push(["HTTP", [["GET", app.host]]]);
       else if (app.type === "httpOk") layers.push(["HTTP", [["Status", "200 OK"]]]);
+      else if (app.type === "sip") layers.push(["SIP", [["Message", app.op.toUpperCase()], ["Number", app.number]]]);
       else if (app.type === "hello" || app.type === "ready") layers.push([app.service.toUpperCase(), [["Message", app.type === "hello" ? "HELLO" : "220 Ready"]]]);
       else layers[layers.length - 1][1].push(["Flag", app.type.toUpperCase()]);
     } else layers.push(["ICMP", [["Type", b.type], ...("seq" in b ? [["Seq", String(b.seq)] as const] : [])]]);
@@ -140,6 +141,7 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
   const lease = d && past.findLast((e) => e.type === "dhcpBound" && e.device === d.id);
   const auto6 = d && past.findLast((e) => e.type === "slaac" && e.device === d.id);
   const host = d && isHost(d.kind);
+  const registered = d && past.findLast((e) => e.type === "phoneRegistered" && e.device === d.id);
   const joined = d && past.findLast((e) => e.type === "apJoined" && e.device === d.id);
   const check = (label: string, checked: boolean, set: (v: boolean) => void) => (
     <label className="check">
@@ -160,7 +162,7 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
             {hasConsole(d.kind) && <button onClick={onConsole}>{s.console}</button>}
           </header>
           {check(s.power, d.powered, (powered) => onChange({ ...d, powered }))}
-          {["pc", "laptop", "phone", "tablet", "printer"].includes(d.kind) && check(s.dhcpClient, d.dhcpClient, (dhcpClient) => onChange({ ...d, dhcpClient }))}
+          {["pc", "laptop", "phone", "tablet", "printer", "ipphone"].includes(d.kind) && check(s.dhcpClient, d.dhcpClient, (dhcpClient) => onChange({ ...d, dhcpClient }))}
           {d.dhcpClient && (
             <p className={lease ? "ok" : "muted"}>
               {lease?.type === "dhcpBound" ? `${lease.ip}/${lease.prefix}${lease.gateway ? ` · ${s.gateway} ${lease.gateway}` : ""}` : s.dhcpPending}
@@ -189,6 +191,21 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
                   <Field value={d.gateway6 ?? ""} onCommit={(v) => onChange({ ...d, gateway6: v || null })} placeholder="2001:db8:1::1" />
                 </label>
               )}
+            </>
+          )}
+          {d.kind === "ipphone" && (
+            <>
+              <div className="row">
+                <label className="field grow">
+                  {s.phoneNumber}
+                  <Field value={d.number ?? ""} onCommit={(v) => onChange({ ...d, number: v || null })} placeholder="101" />
+                </label>
+                <label className="field grow">
+                  {s.callManager}
+                  <Field value={d.callManager ?? ""} onCommit={(v) => onChange({ ...d, callManager: v || null })} placeholder="10.0.0.10" />
+                </label>
+              </div>
+              <p className={registered?.type === "phoneRegistered" && registered.ok ? "ok" : "bad"}>{registered?.type === "phoneRegistered" && registered.ok ? s.phoneOk : s.phoneFail}</p>
             </>
           )}
           {(d.kind === "switch" || d.kind === "l3switch") && check(s.stp, d.stp, (stp) => onChange({ ...d, stp }))}
@@ -343,6 +360,7 @@ export function Inspector({ s, node, byId, edges, past, picked, onChange, onRena
               {check(s.mailServer, d.mail, (mail) => onChange({ ...d, mail }))}
               {check(s.ntpServer, !!d.ntp, (ntp) => onChange({ ...d, ntp }))}
               {check(s.tftpServer, !!d.tftp, (tftp) => onChange({ ...d, tftp }))}
+              {check(s.telephony, !!d.telephony, (telephony) => onChange({ ...d, telephony }))}
               <Lines
                 label={s.dnsRecords}
                 hint={s.dnsRecordsHint}

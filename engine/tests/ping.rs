@@ -901,3 +901,31 @@ fn lightweight_ap_needs_a_controller_to_serve_wifi() {
     assert!(ev.iter().any(|e| matches!(&e.kind, Ev::ApJoined { controller: None, .. })));
     assert!(dropped(&ev, DropReason::LinkDown));
 }
+
+/// IP telefonlar çağrı yöneticisine kaydolur; arama yöneticiden geçip aranan telefona ulaşır.
+#[test]
+fn ip_phones_register_and_call_by_number() {
+    let phone = |id: &str, ip: &str, number: &str| format!(r#"{{"id":"{id}","kind":"ipphone","ports":[{{"name":"eth0","ip":"{ip}"}}],"number":"{number}","callManager":"10.0.0.10"}}"#);
+    let manager = |on: bool| format!(r#"{{"id":"SRV","kind":"server","ports":[{{"name":"eth0","ip":"10.0.0.10"}}],"telephony":{on}}}"#);
+    let t = |on: bool| {
+        net(
+            &[phone("PC1", "10.0.0.1", "101"), phone("TEL2", "10.0.0.2", "102"), manager(on), sw("SW1", "")],
+            &[link("PC1", "eth0", "SW1", "Fa0/1"), link("TEL2", "eth0", "SW1", "Fa0/2"), link("SRV", "eth0", "SW1", "Fa0/3")],
+        )
+    };
+    let call = |number: &str| Command::Call { from: "PC1".into(), number: number.into() };
+    let done = |ev: &[Event]| ev.iter().find_map(|e| match &e.kind { Ev::CallDone { ok, .. } => Some(*ok), _ => None });
+    let registered = |ev: &[Event]| ev.iter().filter(|e| matches!(e.kind, Ev::PhoneRegistered { ok: true, .. })).count();
+
+    let ev = simulate(&t(true), &[call("102")]).unwrap();
+    assert_eq!(registered(&ev), 2);
+    assert_eq!(done(&ev), Some(true), "{ev:?}");
+    assert_eq!(done(&simulate(&t(true), &[call("999")]).unwrap()), Some(false));
+    // Çağrı yöneticisi kapalıysa telefon kaydolamaz ve bunu söyler.
+    let ev = simulate(&t(false), &[call("102")]).unwrap();
+    assert_eq!(registered(&ev), 0);
+    assert!(ev.iter().any(|e| matches!(e.kind, Ev::PhoneRegistered { ok: false, .. })));
+    assert_eq!(done(&ev), Some(false));
+    let r = exec(&t(true), &[], "PC1", Session::default(), "call 102").unwrap();
+    assert_eq!(r.output, ["Call to 102 connected"]);
+}

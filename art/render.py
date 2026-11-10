@@ -329,7 +329,20 @@ def lap():
     render("lap")
 
 
-MODELS = {f.__name__: f for f in (pc, switch, router, laptop, server, hub, ap, cloud, modem, phone, tablet, printer, mesh, powerline, repeater, bridge, l3switch, homerouter, firewall, wlc, lap)}
+def ipphone():
+    reset(target_z=0.55, scale=3.9)
+    m = palette()
+    tilt = (math.radians(18), 0, 0)
+    box((2.1, 1.6, 0.34), (0, 0, 0.45), m["shell"], bevel=0.08, rot=tilt)
+    box((0.48, 1.45, 0.24), (-0.72, 0, 0.72), m["dark"], bevel=0.1, rot=tilt)
+    box((1.0, 0.5, 0.03), (0.35, 0.36, 0.76), m["screen"], rot=tilt)
+    for r in range(3):
+        for c in range(3):
+            box((0.2, 0.16, 0.04), (0.08 + c * 0.28, -0.1 - r * 0.24, 0.59 - r * 0.075), m["port"], bevel=0.01, rot=tilt)
+    render("ipphone")
+
+
+MODELS = {f.__name__: f for f in (pc, switch, router, laptop, server, hub, ap, cloud, modem, phone, tablet, printer, mesh, powerline, repeater, bridge, l3switch, homerouter, firewall, wlc, lap, ipphone)}
 # Yalnız bazılarını üretmek için: blender -b -P art/render.py -- --only phone,mesh
 only = next((a.split("=", 1)[-1] for a in sys.argv if a.startswith("--only=")), None)
 if "--only" in sys.argv:

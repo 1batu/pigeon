@@ -16,8 +16,8 @@ type Props = {
 };
 
 const good = (e: SimEvent) =>
-  e.type === "pingSucceeded" || e.type === "dhcpBound" || (e.type === "traceDone" && e.reached) || (e.type === "webDone" && e.ok) || (e.type === "dnsResolved" && !!e.ip) || (e.type === "apJoined" && !!e.controller);
-const result = ["pingFailed", "dropped", "traceDone", "webDone", "dnsResolved", "apJoined"];
+  e.type === "pingSucceeded" || e.type === "dhcpBound" || (e.type === "traceDone" && e.reached) || (e.type === "webDone" && e.ok) || (e.type === "dnsResolved" && !!e.ip) || (e.type === "apJoined" && !!e.controller) || ((e.type === "phoneRegistered" || e.type === "callDone") && e.ok);
+const result = ["pingFailed", "dropped", "traceDone", "webDone", "dnsResolved", "apJoined", "phoneRegistered", "callDone"];
 const tone = (e: SimEvent) => (good(e) ? "ok" : result.includes(e.type) ? "bad" : e.type === "transmit" || e.type === "traceHop" ? "" : "info");
 
 export function Timeline({ s, events, now, endT, playing, picked, error, onSeek, onToggle, onPick }: Props) {

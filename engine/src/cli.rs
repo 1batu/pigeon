@@ -41,7 +41,7 @@ pub struct Reply {
     pub run: Option<Command>,
 }
 
-const HOST: &[&str] = &["ping *", "tracert *", "nslookup *", "curl *", "ftp *", "mail *", "ntp *", "tftp *", "ipconfig", "arp -a", "help"];
+const HOST: &[&str] = &["ping *", "tracert *", "nslookup *", "curl *", "ftp *", "mail *", "ntp *", "tftp *", "call *", "ipconfig", "arp -a", "help"];
 const SHOW: &[&str] = &[
     "ping *",
     "traceroute *",
@@ -334,6 +334,8 @@ pub fn exec(topo: &Topology, history: &[Command], device: &str, mut session: Ses
         run = Some(lookup(topo, history, Command::Web { from: device.into(), host: a[0].into(), service: Service::Web }, &mut out)?);
     } else if let (Some(a), false) = (m("ftp *"), is_network(d.kind)) {
         run = Some(lookup(topo, history, Command::Web { from: device.into(), host: a[0].into(), service: Service::Ftp }, &mut out)?);
+    } else if let (Some(a), Kind::IpPhone) = (m("call *"), d.kind) {
+        run = Some(lookup(topo, history, Command::Call { from: device.into(), number: a[0].into() }, &mut out)?);
     } else if let (Some(a), false) = (m("ntp *"), is_network(d.kind)) {
         run = Some(lookup(topo, history, Command::Web { from: device.into(), host: a[0].into(), service: Service::Ntp }, &mut out)?);
     } else if let (Some(a), false) = (m("tftp *"), is_network(d.kind)) {
@@ -646,6 +648,8 @@ fn lookup(topo: &Topology, history: &[Command], cmd: Command, out: &mut Vec<Stri
             Ev::WebDone { host, service: Service::Ntp, ok: true, .. } => out.push(format!("Clock synchronized with {host}")),
             Ev::WebDone { host, service: Service::Tftp, ok: true, .. } => out.push(format!("File received from {host}")),
             Ev::Dropped { reason: DropReason::Firewall, .. } => out.push("Blocked by the firewall.".into()),
+            Ev::CallDone { number, ok: true, .. } => out.push(format!("Call to {number} connected")),
+            Ev::CallDone { number, ok: false, .. } => out.push(format!("Call to {number} failed")),
             Ev::WebDone { host, ok: false, .. } => out.push(format!("Could not open {host}.")),
             Ev::Dropped { reason: DropReason::NoDns, .. } => out.push("No DNS server configured.".into()),
             Ev::Dropped { reason: DropReason::AclDenied, .. } => out.push("Blocked by an access list.".into()),
@@ -878,6 +882,8 @@ fn turkish(line: String) -> String {
         ("220 FTP server ready at ", "", "{} FTP sunucusu hazır (220)"),
         ("220 Mail server ready at ", "", "{} e-posta sunucusu hazır (220)"),
         ("Clock synchronized with ", "", "Saat {} ile eşitlendi"),
+        ("Call to ", " connected", "{} numarası arandı, bağlantı kuruldu"),
+        ("Call to ", " failed", "{} numarası aranamadı"),
         ("File received from ", "", "Dosya {} sunucusundan alındı"),
         ("Default gateway: ", "", "Varsayılan ağ geçidi: {}"),
         ("DNS server: ", "", "DNS sunucusu: {}"),

@@ -75,6 +75,8 @@ pub(crate) struct Sim<'a> {
     flows: Vec<HashSet<(IpAddr, u16)>>,
     /// Hafif erişim noktasının katıldığı denetleyici.
     joined: Vec<Option<usize>>,
+    /// Çağrı yöneticisindeki kayıtlar: numara → telefonun adresi.
+    phones: Vec<HashMap<String, IpAddr>>,
 }
 
 pub(crate) fn replay<'a>(topo: &'a Topology, cmds: &[Command]) -> Result<Sim<'a>, String> {
@@ -221,6 +223,7 @@ impl<'a> Sim<'a> {
             next_port: 49151,
             flows: vec![HashSet::new(); n],
             joined: vec![None; n],
+            phones: vec![HashMap::new(); n],
         })
     }
 
@@ -295,6 +298,31 @@ impl<'a> Sim<'a> {
             }
         }
         self.run();
+        self.register_phones();
+    }
+
+    // shortcut: telefon açılışta bir kez kaydolur, ses akışı yoktur (yalnızca sinyalleşme);
+    // sonradan kayıt, meşgul / bekletme ya da ses VLAN'ı gerekirse gerçek SIP durumlarına geç.
+    fn register_phones(&mut self) {
+        let phones: Vec<usize> = (0..self.topo.devices.len()).filter(|&i| self.topo.devices[i].kind == Kind::IpPhone && self.topo.devices[i].powered).collect();
+        let t = self.next_t();
+        for &dev in &phones {
+            let d = &self.topo.devices[dev];
+            let src = self.ifaces[dev].iter().find(|i| i.ip.is_ipv4()).map(|i| i.ip);
+            if let (Some(number), Some(manager), Some(src)) = (d.number.clone(), d.call_manager, src) {
+                let body = Body::Udp { sport: self.ephemeral(), dport: 5060, app: App::Sip { op: SipOp::Register, number, caller: None } };
+                self.ip_out(t, dev, Packet { src, dst: manager.into(), ttl: INITIAL_TTL, body });
+            }
+        }
+        self.run();
+        for dev in phones {
+            let device = self.id(dev);
+            if !self.events.iter().any(|e| matches!(&e.kind, Ev::PhoneRegistered { device: d, .. } if *d == device)) {
+                let number = self.topo.devices[dev].number.clone().unwrap_or_default();
+                let t = self.next_t();
+                self.push(t, Ev::PhoneRegistered { device, number, ok: false });
+            }
+        }
     }
 
     // shortcut: hafif erişim noktası denetleyiciyi yalnızca aynı ağda (yayınla) arar ve açılışta bir kez dener;
@@ -451,7 +479,7 @@ impl<'a> Sim<'a> {
     }
 
     fn command(&mut self, cmd: &Command) -> Result<(), String> {
-        let (Command::Ping { from, .. } | Command::Trace { from, .. } | Command::Dns { from, .. } | Command::Web { from, .. }) = cmd;
+        let (Command::Ping { from, .. } | Command::Trace { from, .. } | Command::Dns { from, .. } | Command::Web { from, .. } | Command::Call { from, .. }) = cmd;
         let dev = *self.idx.get(from.as_str()).ok_or(format!("unknown device: {from}"))?;
         let t0 = self.next_t();
         let start = self.events.len();
@@ -461,7 +489,7 @@ impl<'a> Sim<'a> {
         let v6 = match cmd {
             Command::Ping { to, .. } | Command::Trace { to, .. } => to.is_ipv6(),
             Command::Web { host, .. } => host.parse::<Ipv6Addr>().is_ok(),
-            Command::Dns { .. } => false,
+            Command::Dns { .. } | Command::Call { .. } => false,
         };
         let src = if !self.topo.devices[dev].powered {
             self.drop(t0, dev, DropReason::PoweredOff);
@@ -535,6 +563,16 @@ impl<'a> Sim<'a> {
                 }
                 if !self.events[start..].iter().any(|e| matches!(e.kind, Ev::WebDone { .. })) {
                     self.push(end(self), Ev::WebDone { device: from.clone(), host: host.clone(), service: *service, ok: false });
+                }
+            }
+            Command::Call { number, .. } => {
+                if let (Some(src), Some(manager)) = (src, self.topo.devices[dev].call_manager) {
+                    let body = Body::Udp { sport: self.ephemeral(), dport: 5060, app: App::Sip { op: SipOp::Invite, number: number.clone(), caller: Some(src) } };
+                    self.ip_out(t0, dev, Packet { src, dst: manager.into(), ttl: INITIAL_TTL, body });
+                    self.run();
+                }
+                if !self.events[start..].iter().any(|e| matches!(e.kind, Ev::CallDone { .. })) {
+                    self.push(end(self), Ev::CallDone { device: from.clone(), number: number.clone(), ok: false });
                 }
             }
         }
@@ -895,6 +933,30 @@ impl<'a> Sim<'a> {
                     (App::SynAck, Some((_, service))) => self.ip_out(t, dev, answer(App::Hello { service })),
                     (App::HttpOk | App::Ready { .. }, Some((host, service))) => self.push(t, Ev::WebDone { device, host, service, ok: true }),
                     _ => {}
+                }
+            }
+            Body::Udp { sport, dport, app: App::Sip { op, number, caller } } => {
+                let sip = |op, number: String, caller| Body::Udp { sport: dport, dport: sport, app: App::Sip { op, number, caller } };
+                match op {
+                    // Çağrı yöneticisi numarayı kaydeder; aramada numaranın sahibine iletir.
+                    SipOp::Register if d.telephony => {
+                        self.phones[dev].insert(number.clone(), src);
+                        self.ip_out(t, dev, reply(sip(SipOp::Registered, number, None)));
+                    }
+                    SipOp::Invite if d.telephony => match self.phones[dev].get(&number).copied() {
+                        Some(phone) => self.ip_out(t, dev, Packet { src: dst, dst: phone, ttl: INITIAL_TTL, body: sip(SipOp::Invite, number, caller) }),
+                        None => self.ip_out(t, dev, reply(sip(SipOp::NotFound, number, None))),
+                    },
+                    SipOp::Registered => self.push(t, Ev::PhoneRegistered { device, number, ok: true }),
+                    // Aranan telefon doğrudan arayana cevap verir.
+                    SipOp::Invite if d.kind == Kind::IpPhone => {
+                        if let Some(caller) = caller {
+                            self.ip_out(t, dev, Packet { src: dst, dst: caller, ttl: INITIAL_TTL, body: sip(SipOp::Ok, number, None) });
+                        }
+                    }
+                    SipOp::Ok => self.push(t, Ev::CallDone { device, number, ok: true }),
+                    SipOp::NotFound => self.push(t, Ev::CallDone { device, number, ok: false }),
+                    _ => self.drop(t, dev, DropReason::PortClosed),
                 }
             }
             Body::Udp { sport, dport, app: App::Hello { service } } => {

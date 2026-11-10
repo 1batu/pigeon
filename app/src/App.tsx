@@ -29,7 +29,7 @@ import { CablePicker } from "./CablePicker";
 import { Console } from "./Console";
 import { Inspector } from "./Inspector";
 import { Physical } from "./Physical";
-import { fromDoc, goalText, keyOf, lanDoc, hasConsole, isHost, isRouter, NewerFile, newDevice, toDoc, toTopology, wireUp, withIp, type Activity, type Area, type DeviceNode, type Loaded, type Wire, type WireData } from "./model";
+import { fromDoc, goalTarget, goalText, keyOf, lanDoc, hasConsole, isHost, isRouter, NewerFile, newDevice, toDoc, toTopology, wireUp, withIp, type Activity, type Area, type DeviceNode, type Loaded, type Wire, type WireData } from "./model";
 import { Timeline } from "./Timeline";
 import { WireEdge, type WireView } from "./Wire";
 import pc from "./assets/pc.png";
@@ -53,12 +53,13 @@ import homerouter from "./assets/homerouter.png";
 import firewall from "./assets/firewall.png";
 import wlc from "./assets/wlc.png";
 import lap from "./assets/lap.png";
+import ipphone from "./assets/ipphone.png";
 
-const images: Record<Kind, string> = { pc, laptop, server, cloud, router, switch: switchImg, ap, hub, modem, phone, tablet, printer, mesh, powerline, repeater, bridge, l3switch, homerouter, firewall, wlc, lap };
+const images: Record<Kind, string> = { pc, laptop, server, cloud, router, switch: switchImg, ap, hub, modem, phone, tablet, printer, mesh, powerline, repeater, bridge, l3switch, homerouter, firewall, wlc, lap, ipphone };
 const prefixes: Record<Kind, string> = {
   pc: "PC", laptop: "LT", server: "SRV", cloud: "NET", router: "R", switch: "SW", ap: "AP", hub: "HUB", modem: "MDM",
   phone: "TEL", tablet: "TAB", printer: "YZC", mesh: "MESH", powerline: "PLC", repeater: "REP", bridge: "BR",
-  l3switch: "MLS", homerouter: "WR", firewall: "FW", wlc: "WLC", lap: "LAP",
+  l3switch: "MLS", homerouter: "WR", firewall: "FW", wlc: "WLC", lap: "LAP", ipphone: "IPT",
 };
 const KINDS = Object.keys(images) as Kind[];
 /** Araç çubuğunda doğrudan duran cihazlar; gerisi "Diğer cihazlar" kutusundadır. */
@@ -66,7 +67,16 @@ const MAIN = 9;
 // Animasyonda bir tik (kabloda bir atlama) kaç ms sürsün.
 const TICK_MS = 900;
 // Tuval tam ekran, paneller üstünde yüzer; sığdırırken panellerin kapladığı alan boş bırakılır.
-const FIT = { padding: { top: "90px", right: "370px", bottom: "270px", left: "50px" }, maxZoom: 1.15 } satisfies FitViewOptions;
+const fit = (): FitViewOptions => ({
+  padding: {
+    // Üst çubuklar alt satıra indiyse tuval onların altından başlar.
+    top: `${(parseInt(getComputedStyle(document.documentElement).getPropertyValue("--top")) || 70) + 20}px`,
+    right: `${Math.round(Math.min(370, window.innerWidth * 0.29))}px`,
+    bottom: `${Math.round(Math.min(270, window.innerHeight * 0.34))}px`,
+    left: "50px",
+  },
+  maxZoom: 1.15,
+});
 
 // Tarayıcı depolaması kapalı olabilir (gizli pencere); uygulama onsuz da çalışmalı.
 const stored = (key: string) => {
@@ -507,7 +517,7 @@ export default function App() {
   const check = async () => {
     if (!task) return;
     await settle();
-    const reached = (e: SimEvent) => e.type === "pingSucceeded" || (e.type === "webDone" && e.ok);
+    const reached = (e: SimEvent) => e.type === "pingSucceeded" || ((e.type === "webDone" || e.type === "callDone") && e.ok);
     const passed = (ev: SimEvent[]) => ev.some(reached) && !ev.some((e) => e.type === "dropped" && e.reason === "transmitLimit");
     // Her hedef temiz bir ağda ayrı denenir: biri kalsa da ötekilerin puanı sayılır.
     const res: boolean[] = [];
@@ -526,7 +536,7 @@ export default function App() {
     setSelected(null);
     setConsoleOf(null);
     setFrom(next.nodes.find((n) => isHost(n.data.kind))?.id ?? "");
-    setTimeout(() => fitView({ ...FIT, duration: 300 }));
+    setTimeout(() => fitView({ ...fit(), duration: 300 }));
   };
 
   const pickExercise = (id: string) => {
@@ -536,7 +546,7 @@ export default function App() {
     if (ex) {
       load(ex.doc);
       setFrom(ex.goal.from);
-      setTo(ex.goal.type === "web" ? ex.goal.host : ex.goal.type === "dns" ? ex.goal.name : ex.goal.to);
+      setTo(goalTarget(ex.goal));
     }
   };
 
@@ -571,7 +581,9 @@ export default function App() {
       const base = { pc: 0, laptop: 50, server: 100, printer: 150, wlc: 200 }[kind as string];
       // Telefon ve tablet gerçekte olduğu gibi adresini DHCP'den ister.
       const wifiOnly = kind === "phone" || kind === "tablet";
-      const data = base === undefined ? newDevice(kind, id, wifiOnly ? { dhcpClient: true } : {}) : withIp(newDevice(kind, id), "eth0", `10.0.0.${base + n}`);
+      // IP telefon adresini DHCP'den ister; numarası sırayla verilir (101, 102...).
+      const auto = kind === "ipphone" ? { dhcpClient: true, number: String(100 + n) } : wifiOnly ? { dhcpClient: true } : {};
+      const data = base === undefined ? newDevice(kind, id, auto) : withIp(newDevice(kind, id), "eth0", `10.0.0.${base + n}`);
       return [...ns, { id, type: "device", position, data }];
     });
   };
@@ -635,7 +647,7 @@ export default function App() {
           zoomOnDoubleClick={false}
           colorMode="dark"
           fitView
-          fitViewOptions={FIT}
+          fitViewOptions={fit()}
         >
           <Background variant={BackgroundVariant.Dots} gap={28} size={1} color="rgba(255,255,255,0.07)" />
           <Controls showInteractive={false} position="bottom-left" />
@@ -768,6 +780,11 @@ export default function App() {
         <button onClick={() => send({ type: "web", from, host: to.trim() })} disabled={!from}>
           {s.web}
         </button>
+        {byId.get(from)?.data.kind === "ipphone" && (
+          <button onClick={() => send({ type: "call", from, number: to.trim() })} title={s.callHint}>
+            {s.call}
+          </button>
+        )}
         <button onClick={boot} disabled={!history.length}>
           {s.reset}
         </button>

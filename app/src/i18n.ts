@@ -76,6 +76,13 @@ type Strings = {
   score: (passed: number, total: number) => string;
   secondary: string;
   svis: string;
+  phoneNumber: string;
+  callManager: string;
+  phoneOk: string;
+  phoneFail: string;
+  telephony: string;
+  call: string;
+  callHint: string;
   svisHint: string;
   ipRouting: string;
   routedPort: string;
@@ -173,6 +180,7 @@ export const chip = (p: Payload) => {
   if (p.type !== "ip") return "ARP";
   if (p.body.type !== "udp" && p.body.type !== "tcp") return "ICMP";
   const app = p.body.app;
+  if (app.type === "sip") return "SIP";
   if (app.type === "hello" || app.type === "ready") return app.service === "mail" ? "MAIL" : app.service.toUpperCase();
   return app.type.startsWith("dns") ? "DNS" : app.type.startsWith("http") ? "HTTP" : "TCP";
 };
@@ -180,7 +188,7 @@ export const chip = (p: Payload) => {
 const mbps = (n: number) => (n >= 1000 ? `${n / 1000} Gb/s` : `${n} Mb/s`);
 
 const tr: Strings = {
-  kind: { pc: "Bilgisayar", laptop: "Dizüstü", server: "Sunucu", cloud: "İnternet", router: "Router", switch: "Switch", ap: "Erişim noktası", hub: "Hub", modem: "Modem", phone: "Telefon", tablet: "Tablet", printer: "Yazıcı", mesh: "Mesh düğümü", powerline: "Powerline adaptörü", repeater: "Tekrarlayıcı", bridge: "Köprü", l3switch: "L3 switch", homerouter: "Kablosuz router", firewall: "Güvenlik duvarı", wlc: "Kablosuz denetleyici", lap: "Hafif erişim noktası" },
+  kind: { pc: "Bilgisayar", laptop: "Dizüstü", server: "Sunucu", cloud: "İnternet", router: "Router", switch: "Switch", ap: "Erişim noktası", hub: "Hub", modem: "Modem", phone: "Telefon", tablet: "Tablet", printer: "Yazıcı", mesh: "Mesh düğümü", powerline: "Powerline adaptörü", repeater: "Tekrarlayıcı", bridge: "Köprü", l3switch: "L3 switch", homerouter: "Kablosuz router", firewall: "Güvenlik duvarı", wlc: "Kablosuz denetleyici", lap: "Hafif erişim noktası", ipphone: "IP telefon" },
   cable: {
     coax: "Koaksiyel",
     cat5: "Cat5 bakır (100 Mb/s)",
@@ -266,6 +274,13 @@ const tr: Strings = {
   score: (passed, total) => `${total} hedeften ${passed} tanesi tamam`,
   secondary: "Ek adresler (aynı portta ikinci ağ)",
   svis: "VLAN arayüzleri (cihazın o ağdaki adresi)",
+  phoneNumber: "Numara",
+  callManager: "Çağrı yöneticisi (adres)",
+  phoneOk: "Çağrı yöneticisine kayıtlı; aranabilir.",
+  phoneFail: "Kayıtlı değil. Telefonun adresi, numarası ve çağrı yöneticisinin adresi olmalı; yönetici açık ve ulaşılabilir olmalı.",
+  telephony: "Çağrı yöneticisi açık (telefonlar buraya kaydolur)",
+  call: "Ara",
+  callHint: "Hedef alanına yazdığınız numarayı arar",
   svisHint: "VLAN numarası ve adres. Örnek: Vlan10 10.0.10.254/24",
   ipRouting: "VLAN'lar arasında yönlendir (ip routing)",
   routedPort: "Yönlendirilen port (kendi IP adresi olur)",
@@ -374,6 +389,7 @@ const tr: Strings = {
                   rst: "TCP bağlantı reddi (RST)",
                   httpGet: "HTTP sayfa isteği",
                   httpOk: "HTTP cevabı: 200 OK",
+                  sip: p.body.app.type === "sip" ? { register: "Telefon kaydı", registered: "Kayıt onayı", invite: "Arama isteği", ok: "Arama kabul edildi", notFound: "Numara bulunamadı" }[p.body.app.op] + `: ${p.body.app.number}` : "",
                   hello: `${"service" in p.body.app ? SERVICE_TR[p.body.app.service] : ""} isteği`,
                   ready: `${"service" in p.body.app ? SERVICE_TR[p.body.app.service] : ""} sunucusu cevap verdi`,
                 }[p.body.app.type]
@@ -426,6 +442,10 @@ const tr: Strings = {
         return e.ip ? `${e.device}: ${e.name} adresi ${e.ip}` : `${e.device}, ${e.name} adını çözemedi`;
       case "webDone":
         return e.ok ? `${e.device}, ${e.host} adresindeki ${e.service === "web" ? "sayfayı açtı" : `${SERVICE_TR[e.service]} sunucusundan cevap aldı`}` : `${e.device}, ${e.host} adresine bağlanamadı`;
+      case "phoneRegistered":
+        return e.ok ? `${e.device}, ${e.number} numarasıyla çağrı yöneticisine kaydoldu` : `${e.device} çağrı yöneticisine kaydolamadı`;
+      case "callDone":
+        return e.ok ? `${e.device}, ${e.number} numarasını aradı: bağlantı kuruldu` : `${e.device}, ${e.number} numarasını arayamadı`;
       case "apJoined":
         return e.controller ? `${e.device}, ${e.controller} denetleyicisine katıldı` : `${e.device} denetleyici bulamadı: kablosuz yayını kapalı`;
       case "stpRoot":
@@ -488,7 +508,7 @@ const tr: Strings = {
 };
 
 const en: Strings = {
-  kind: { pc: "Computer", laptop: "Laptop", server: "Server", cloud: "Internet", router: "Router", switch: "Switch", ap: "Access point", hub: "Hub", modem: "Modem", phone: "Phone", tablet: "Tablet", printer: "Printer", mesh: "Mesh node", powerline: "Powerline adapter", repeater: "Repeater", bridge: "Bridge", l3switch: "L3 switch", homerouter: "Wireless router", firewall: "Firewall", wlc: "Wireless controller", lap: "Lightweight AP" },
+  kind: { pc: "Computer", laptop: "Laptop", server: "Server", cloud: "Internet", router: "Router", switch: "Switch", ap: "Access point", hub: "Hub", modem: "Modem", phone: "Phone", tablet: "Tablet", printer: "Printer", mesh: "Mesh node", powerline: "Powerline adapter", repeater: "Repeater", bridge: "Bridge", l3switch: "L3 switch", homerouter: "Wireless router", firewall: "Firewall", wlc: "Wireless controller", lap: "Lightweight AP", ipphone: "IP phone" },
   cable: {
     coax: "Coaxial",
     cat5: "Cat5 copper (100 Mb/s)",
@@ -574,6 +594,13 @@ const en: Strings = {
   score: (passed, total) => `${passed} of ${total} goals done`,
   secondary: "Extra addresses (a second network on one port)",
   svis: "VLAN interfaces (the device's address in that network)",
+  phoneNumber: "Number",
+  callManager: "Call manager (address)",
+  phoneOk: "Registered with the call manager; can be called.",
+  phoneFail: "Not registered. The phone needs an address, a number and the call manager's address; the manager must be on and reachable.",
+  telephony: "Call manager on (phones register here)",
+  call: "Call",
+  callHint: "Calls the number typed in the target field",
   svisHint: "VLAN number and address. Example: Vlan10 10.0.10.254/24",
   ipRouting: "Route between VLANs (ip routing)",
   routedPort: "Routed port (gets its own IP address)",
@@ -682,6 +709,7 @@ const en: Strings = {
                   rst: "TCP connection refused (RST)",
                   httpGet: "HTTP page request",
                   httpOk: "HTTP response: 200 OK",
+                  sip: p.body.app.type === "sip" ? { register: "Phone registration", registered: "Registration confirmed", invite: "Call request", ok: "Call accepted", notFound: "Number not found" }[p.body.app.op] + `: ${p.body.app.number}` : "",
                   hello: `${"service" in p.body.app ? SERVICE_EN[p.body.app.service] : ""} request`,
                   ready: `${"service" in p.body.app ? SERVICE_EN[p.body.app.service] : ""} server answered`,
                 }[p.body.app.type]
@@ -734,6 +762,10 @@ const en: Strings = {
         return e.ip ? `${e.device}: ${e.name} is at ${e.ip}` : `${e.device} could not resolve ${e.name}`;
       case "webDone":
         return e.ok ? `${e.device} ${e.service === "web" ? "opened" : `got an answer from the ${SERVICE_EN[e.service]} server at`} ${e.host}` : `${e.device} could not connect to ${e.host}`;
+      case "phoneRegistered":
+        return e.ok ? `${e.device} registered with the call manager as ${e.number}` : `${e.device} could not register with the call manager`;
+      case "callDone":
+        return e.ok ? `${e.device} called ${e.number}: connected` : `${e.device} could not call ${e.number}`;
       case "apJoined":
         return e.controller ? `${e.device} joined controller ${e.controller}` : `${e.device} found no controller: its wireless is off`;
       case "stpRoot":
