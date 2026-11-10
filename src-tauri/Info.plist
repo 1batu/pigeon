@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- macOS, yerel ağa erişen uygulamadan izin ister: "Birlikte" oturumu ve "Ağım" görünümü için gerekli. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Pigeon, aynı ağdaki bilgisayarlarla birlikte çalışmak ve ağınızdaki cihazları göstermek için yerel ağa erişir.</string>
+</dict>
+</plist>
