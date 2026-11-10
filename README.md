@@ -6,22 +6,30 @@ ARP'nin nasıl çözüldüğünü ve switch'in MAC tablosunu nasıl öğrendiği
 
 ## Özellikler
 
-- **Cihazlar:** bilgisayar, dizüstü, sunucu, router, switch, hub, kablosuz erişim noktası, modem, İnternet bulutu
+- **Cihazlar (22):** bilgisayar, dizüstü, sunucu, router, switch, L3 switch, hub, kablosuz erişim noktası, modem,
+  İnternet bulutu, kablosuz ev router'ı, güvenlik duvarı, kablosuz denetleyici ve hafif erişim noktası, IP telefon,
+  telefon, tablet, yazıcı, mesh düğümü, powerline adaptörü, tekrarlayıcı, köprü
 - **Portlar ve kablolar:** adlandırılmış portlar, cihazın ön panelinde porta tıklayarak kablo takma, kablo türleri
-  (Cat5, Cat5e, Cat6, Cat6a, çapraz, fiber, koaksiyel, seri, konsol, kablosuz), uçlarda bağlantı ışığı ve hız
+  (Cat5, Cat5e, Cat6, Cat6a, çapraz, fiber, koaksiyel, seri, konsol, kablosuz, elektrik hattı), uçlarda bağlantı ışığı ve hız
 - **Donanım:** cihazı ve portları açıp kapatma, kapalı cihaza modül takma (bakır, fiber, seri, kablosuz), port çıkarma
-- **Fiziksel görünüm:** cihazları konumlara (oda, kabin) yerleştirme, konumlar arası kablo özeti
+- **Fiziksel görünüm ve odalar:** tuvale oda çizme, cihazları konumlara yerleştirme, konumlar arası kablo özeti
 - **Protokoller:** ARP, IPv4 ve IPv6 (alt ağ, ağ geçidi, statik rota, TTL; IPv6 komşu keşfi ve otomatik adres / SLAAC),
   ICMP ping ve tracert, UDP, TCP el sıkışması,
   DHCP ve DHCP aktarma, DNS, HTTP, FTP, e-posta, VLAN (access / trunk), VLAN'lar arası yönlendirme (alt arayüz),
-  STP, RIP, OSPF, NAT, erişim listesi (porta bağlanabilir), kablosuz ağ adı ve şifresi
+  VLAN arayüzü (SVI) ile yönlendirme, STP (port maliyeti), RIP, OSPF, NAT, erişim listesi (porta bağlanabilir),
+  durum bilgili güvenlik duvarı, NTP, TFTP, kablosuz ağ adı ve şifresi, kablosuz denetleyiciye katılma, IP telefon kaydı ve arama
 - **Konsol:** her cihazda terminal, Türkçe ya da İngilizce çıktı. Bilgisayarda `ping`, `tracert`, `nslookup`, `curl`,
   `ftp`, `mail`, `ipconfig`, `arp -a`; router ve switch'te kademeli komut satırı (`enable`, `configure terminal`,
   `interface gi0/0.10`, `ip address`, `ip route`, `ip nat outside`, `router rip`, `router ospf`, `ip ospf cost`,
-  `access-list`, `ip access-group in`, `ip helper-address`, `ipv6 address`, `ipv6 route`, `switchport`, `show ...`),
-  kısaltma, Tab ve `?`
+  `access-list`, `ip access-group in`, `ip helper-address`, `ipv6 address`, `ipv6 route`, `switchport`, `show ...`,
+  `interface range`, `interface vlan`, `ip routing`, `no switchport`, `spanning-tree cost`, `ip address ... secondary`,
+  `show ... | include`), kısaltma, Tab ve `?`
 - **Görsel öğretim:** paket animasyonu, adım adım zaman çizgisi, olay günlüğü, çerçeve katmanları, MAC ve ARP tabloları
 - **Alıştırmalar:** on iki bozuk ağ görevi ve otomatik kontrol
+- **Eğitmen etkinliği:** dosyaya görev ve hedef ekleme, hedef başına puan, düzenleme parolası
+- **Birlikte çalışma:** aynı ağdaki bilgisayarlar tek tuvalde (masaüstü)
+- **Ağım:** bilgisayarın bağlı olduğu gerçek ağı tuvale çizme (masaüstü)
+- **Düzen:** geri al / yinele, cihaz adını değiştirme, yazı boyutu, pencereye duyarlı yerleşim
 - **Dosya:** `.pigeon` aç / kaydet, otomatik kayıt
 - **Dil:** Türkçe ve İngilizce
 
@@ -49,6 +57,11 @@ Bilinen sadeleştirmeler:
 - Kablo türü hızı etiketler ama süreyi değiştirmez; konsol kablosu takılmadan da konsol açılır.
 - Fiziksel görünüm yerleşimi anlatır, kablo uzunluğu gibi fiziksel sınırları hesaplamaz.
 - Güç açılışındaki animasyon yalnızca görseldir; simülasyonu bekletmez.
+- Hafif erişim noktası denetleyiciyi yalnızca aynı ağda ve açılışta bir kez arar.
+- IP telefonda yalnızca sinyalleşme vardır (kayıt, arama, kabul); ses akışı ve ses VLAN'ı yok.
+- Güvenlik duvarında yalnızca iç ve dış taraf vardır (ayrı bölge / DMZ kuralı yok).
+- Birlikte çalışmada son yazan kazanır; oturum şifresizdir ve yalnızca yerel ağ içindir.
+- Etkinlik parolası ve mührü caydırıcıdır; sınav güvencesi sağlamaz.
 
 - IPv6: bağlantı-yerel (fe80::) adresler ve yinelenen adres denetimi yok. NAT, DHCP, DNS kayıtları, erişim listesi,
   RIP ve OSPF yalnızca IPv4 içindir; IPv6'da yönlendirme statik rotalarla yapılır.
