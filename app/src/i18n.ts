@@ -250,6 +250,20 @@ type Strings = {
   drop: Record<DropReason, string>;
   event: (e: SimEvent) => string;
   exercise: Record<ExerciseId, { title: string; task: string }>;
+  stories: string;
+  storiesHint: string;
+  storyGroup: Record<"home" | "internet" | "work" | "security", string>;
+  stepOf: (n: number, of: number) => string;
+  tryIt: string;
+  tinker: string;
+  nextStory: (title: string) => string;
+  watchAgain: string;
+  leaveStory: string;
+  storyCopied: string;
+  noStory: string;
+  tinkering: string;
+  storySource: string;
+  simplified: string;
   puzzles: string;
   puzzlesHint: string;
   puzzleMenu: string;
@@ -709,6 +723,20 @@ const tr: Strings = {
         return e.reached ? `${e.device} tracert tamamlandı` : `${e.device} tracert hedefe ulaşamadı`;
     }
   },
+  stories: "Nasıl çalışır?",
+  storiesHint: "Her gün kullandığınız şeylerin arkasındaki ağlar, birkaç cümlede.",
+  storyGroup: { home: "Evde", internet: "İnternette", work: "İşte", security: "Kötü niyetliler" },
+  stepOf: (n, of) => `${n} / ${of}`,
+  tryIt: "Şimdi siz deneyin",
+  tinker: "Ağı kurcala",
+  nextStory: (title) => `Sıradaki: ${title}`,
+  watchAgain: "Baştan izle",
+  leaveStory: "Hikâyeden çık",
+  storyCopied: "Hikâyenin linki kopyalandı.",
+  noStory: "Linkteki hikâye bulunamadı. Bütün hikâyeler menüde, Nasıl çalışır? altında.",
+  tinkering: "Bu ağ artık sizin, istediğinizi değiştirin. Önceki ağınıza menüdeki Geri al ile dönersiniz.",
+  storySource: "Kaynak",
+  simplified: "Sadeleştirilmiş model",
   puzzles: "Bu ağı tamir et",
   puzzleMenu: "Bulmacalar",
   hard: "Zor",
@@ -1198,6 +1226,20 @@ const en: Strings = {
         return e.reached ? `${e.device} tracert complete` : `${e.device} tracert did not reach the target`;
     }
   },
+  stories: "How does it work?",
+  storiesHint: "The networks behind things you use every day, in a few sentences.",
+  storyGroup: { home: "At home", internet: "On the internet", work: "At work", security: "When someone means harm" },
+  stepOf: (n, of) => `${n} / ${of}`,
+  tryIt: "Now try it yourself",
+  tinker: "Play with this network",
+  nextStory: (title) => `Next: ${title}`,
+  watchAgain: "Watch again",
+  leaveStory: "Leave the story",
+  storyCopied: "Story link copied.",
+  noStory: "The story in the link was not found. All stories are in the menu, under How does it work?",
+  tinkering: "This network is yours now, change anything you like. Undo in the menu brings back your previous network.",
+  storySource: "Source",
+  simplified: "Simplified model",
   puzzles: "Fix this network",
   puzzleMenu: "Puzzles",
   hard: "Hard",

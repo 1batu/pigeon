@@ -16,6 +16,8 @@ Build a network from 22 devices and drag them around. Click one to look at its f
 
 Run a ping, a traceroute, a web request or a phone call and step through it. Every step opens up to show the frame, layer by layer, along with the MAC and ARP tables at that moment.
 
+Follow a story. What happens when you press play on a film, how a message reaches a friend, how Facebook dropped off the internet in 2021, who might be watching your baby camera. There are 21 of them, a few sentences each, and you can take the network apart when it ends.
+
 Fix broken networks. There are 12 labs and 12 puzzles, four of them hard, and you can break a network yourself and send it to a friend as a link. They open it, repair it and tell you how many moves it took.
 
 Take the packets with you. Download the traffic on a cable as a `.pcap` file and open it in Wireshark.

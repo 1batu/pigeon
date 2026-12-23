@@ -22,9 +22,11 @@ import { judge, commandOf } from "./judge";
 import { bests, keepBest, leastOf, markOf, PuzzleIntro, told, type Play } from "./Puzzle";
 import { Story, toSteps, type Step } from "./Run";
 import { createScene, INSET, roomy, SIZE, type Handlers, type Pick, type Scene, type View } from "./scene";
-import { embed, fullPage, hasLink, hasSecret, makeLink, readLink, withoutSecret } from "./share";
+import { embed, fullPage, hasLink, hasSecret, linkedStory, makeLink, readLink, storyLink, withoutSecret } from "./share";
 import { ShareCard } from "./ShareCard";
 import { PUBLISHED, REPO } from "./site";
+import { docAt, localized, stories, type Story as StoryData } from "./stories";
+import { GROUPS, TaleBar, type Tale } from "./Tale";
 
 // Tarayıcı depolaması kapalı olabilir (gizli pencere), uygulama onsuz da çalışmalı.
 const stored = (key: string) => {
@@ -92,12 +94,12 @@ function nextId(nodes: DeviceNode[], prefix: string) {
 /** Gösterilen çalıştırma. `since`: anlatımın başladığı olay, öncesi ağın açılışı ve eski komutlardır. */
 type Shown = { id: number; since: number; cmd: Command | null };
 /** Ağ adı menüsünün sayfaları. */
-type Page = "main" | "puzzles" | "labs" | "help";
+type Page = "main" | "stories" | "puzzles" | "labs" | "help";
 
 export default function App() {
   // Kayıtlı belge yoksa ilk açılıştır: örnek ağda ilk ping bir kez kendiliğinden oynar.
   // Gömülü ağ da bir kez kendiliğinden oynar.
-  const demo = useRef((embed || (stored("pigeon.doc") === null && !hasLink())) && !matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const demo = useRef((embed || (stored("pigeon.doc") === null && !hasLink() && !linkedStory())) && !matchMedia("(prefers-reduced-motion: reduce)").matches);
   const initial = useMemo(initialDoc, []);
   const [nodes, setNodes] = useState<DeviceNode[]>(initial.nodes);
   const [edges, setEdges] = useState<Wire[]>(initial.edges);
@@ -167,8 +169,12 @@ export default function App() {
   const [collabError, setCollabError] = useState<string | null>(null);
   /** Son kontrolün sonucu: hedef başına geçti / kaldı. */
   const [results, setResults] = useState<boolean[] | null>(null);
+  /** Açık hikâye. Sürerken ağı kaydedilmez, geri alma geçmişine ve ortak oturuma girmez. */
+  const [tale, setTale] = useState<Tale | null>(null);
+  /** Hikâye sürerken kenarda bekleyen kullanıcı ağı. */
+  const kept = useRef<Loaded | null>(null);
   const [zoom, setZoomLevel] = useState(() => Number(stored("pigeon.zoom")) || 1);
-  const task: Activity | null = exercise ? { title: s.exercise[exercise.id].title, text: s.exercise[exercise.id].task, goals: [exercise.goal] } : activity && told(activity, s);
+  const task: Activity | null = tale ? null : exercise ? { title: s.exercise[exercise.id].title, text: s.exercise[exercise.id].task, goals: [exercise.goal] } : activity && told(activity, s);
 
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   /** Her cihazın geçerli adresleri, "ip/önek". */
@@ -220,7 +226,7 @@ export default function App() {
   // (Sürükleme topolojiyi değiştirmez.)
   const boot = async () => {
     setResults(null);
-    const ev = await run([]);
+    const ev = await run(tale?.story.run ?? []);
     if (!ev || !demo.current || !from) return;
     demo.current = false;
     // Gömülü sahne sayfanın aşağısında olabilir, oynatma görünene kadar bekler.
@@ -231,7 +237,7 @@ export default function App() {
       });
     run([embed ? shownCommand() : { type: "ping", from, to }], ev.length);
   };
-  useEffect(() => void boot(), [topoKey]);
+  useEffect(() => void boot(), [topoKey, tale?.story]);
   /** Hamle sayımının gördüğü son ağ. Açma ve geri alma burayı kendisi günceller, hamle sayılmaz. */
   const counted = useRef(topoKey);
   useEffect(() => {
@@ -239,10 +245,14 @@ export default function App() {
     counted.current = topoKey;
     setPlay((p) => (p?.began && p.spent === undefined ? { ...p, moves: p.moves + 1 } : p));
   }, [topoKey]);
-  useEffect(() => store("pigeon.play", JSON.stringify(playing)), [playing]);
+  useEffect(() => {
+    if (!tale) store("pigeon.play", JSON.stringify(playing));
+  }, [playing, !tale]);
 
   const docKey = useMemo(() => keyOf({ name, nodes, edges, places, rooms, activity, areas, tampered }), [name, nodes, edges, places, rooms, activity, areas, tampered]);
-  useEffect(() => store("pigeon.doc", docKey), [docKey]);
+  useEffect(() => {
+    if (!tale) store("pigeon.doc", docKey);
+  }, [docKey, !tale]);
   useEffect(() => {
     store("pigeon.zoom", String(zoom));
     setZoom(zoom).catch(() => {});
@@ -261,6 +271,7 @@ export default function App() {
     redraw();
   };
   useEffect(() => {
+    if (tale) return;
     const h = hist.current;
     // Geri alma ile gelen değişiklik yeni bir adım değildir.
     if (h.skip) {
@@ -270,7 +281,7 @@ export default function App() {
     }
     const timer = setTimeout(() => record(docKey), 400);
     return () => clearTimeout(timer);
-  }, [docKey]);
+  }, [docKey, !tale]);
   const apply = (next: Loaded) => {
     counted.current = JSON.stringify(toTopology(next.nodes, next.edges));
     setName(next.name);
@@ -360,7 +371,8 @@ export default function App() {
     try {
       const next = fromDoc(JSON.parse(payload));
       remote.current = keyOf(next);
-      if (remote.current !== docKey) apply(next);
+      if (kept.current) kept.current = next;
+      else if (remote.current !== docKey) apply(next);
     } catch {
       // Bozuk belge yok sayılır.
     }
@@ -371,10 +383,10 @@ export default function App() {
     return () => void stop.then((off) => off());
   }, []);
   useEffect(() => {
-    if (session.status === "off" || docKey === remote.current) return;
+    if (session.status === "off" || tale || docKey === remote.current) return;
     const timer = setTimeout(() => collab("send", docKey).catch(() => {}), 150);
     return () => clearTimeout(timer);
-  }, [docKey, session.status]);
+  }, [docKey, session.status, !tale]);
   const join = async (join?: string) => {
     setCollabError(null);
     try {
@@ -665,6 +677,65 @@ export default function App() {
     show({ ...fromDoc(p.doc), activity: { ...s.puzzle[p.id], goals: p.goals, puzzle: { id: p.id } } });
   };
 
+  /** Ağ bütünüyle değişirken açık kalan ekran ve kutular kapanır. */
+  const clear = () => {
+    setEpoch((n) => n + 1);
+    setShown(null);
+    setSelected(null);
+    setWire(null);
+    setPull(null);
+    setMenu(null);
+    setPhysical(false);
+    setAdding(false);
+    setLadder(false);
+    setEditing(false);
+    setError(null);
+    setShared(null);
+  };
+  const openStory = (story: StoryData) => {
+    scene.current!.finish();
+    if (!tale) {
+      record(docKey); // bekleyen son değişiklik hikâyeden önce geçmişe girsin
+      kept.current = { name, nodes, edges, places, rooms, areas, activity, tampered };
+    }
+    const told = localized(story, lang);
+    apply({ ...roomy(fromDoc(told.doc)), name: story[lang].title });
+    setTale({ story: told, at: -1 });
+    clear();
+  };
+  const tell = (to: number) => {
+    const at = Math.max(-1, Math.min(tale!.story.steps.length, to));
+    // Ağ yalnız ortasında bir şeyi değişen hikâyede yeniden kurulur.
+    if (tale!.story.steps.some((x) => x.patch)) {
+      const next = roomy(fromDoc(docAt(tale!.story, at))).nodes;
+      counted.current = JSON.stringify(toTopology(next, edges));
+      setNodes(next);
+    }
+    setTale({ ...tale!, at });
+  };
+  const leave = () => {
+    if (kept.current) apply(kept.current);
+    kept.current = null;
+    setTale(null);
+    clear();
+  };
+  /** Hikâyenin ağı kullanıcının olur. Önceki ağ geri alma geçmişinde kalır. */
+  const tinker = () => {
+    const cmd = tale!.story.run.at(-1);
+    const had = kept.current!.nodes.length > 0;
+    kept.current = null;
+    setTale(null);
+    setExercise(null);
+    setPlay(null);
+    clear();
+    if (cmd) {
+      setFrom(cmd.from);
+      setGoal({ value: goalTarget(cmd), typed: true });
+      setVerb(verbOf(cmd));
+    }
+    if (had) setShared({ text: s.tinkering });
+  };
+
   const open = async () => {
     try {
       const text = await openFile();
@@ -725,7 +796,21 @@ export default function App() {
   };
   const follow = useRef(async () => {});
   follow.current = async () => {
+    const id = linkedStory();
+    if (id !== null) {
+      window.history.replaceState(null, "", location.pathname + location.search);
+      const story = stories.find((x) => x.id === id);
+      if (story) return openStory(story);
+      await simulate(latest.current, []).catch(() => {});
+      return setError(s.noStory);
+    }
     if (!hasLink()) return;
+    // Linkteki ağ hikâyeninkiyle değil, kullanıcının kendi ağıyla karşılaştırılır.
+    if (tale) {
+      leave();
+      await settle();
+      return follow.current();
+    }
     const hash = location.hash;
     // Adres hemen temizlenir: sayfa yenilenince aynı link yeniden sorulmaz.
     if (!embed) window.history.replaceState(null, "", location.pathname + location.search);
@@ -837,13 +922,20 @@ export default function App() {
     const typing = !!t.closest("input, textarea, select");
     // Açık kutu ve pencere kendi tuşlarını kendisi yönetir.
     if (document.querySelector(":popover-open, dialog[open]")) return;
+    if (tale && !(desktop && (e.metaKey || e.ctrlKey))) {
+      if (k === "escape") leave();
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (k === "arrowright") tell(tale.at + 1);
+      if (k === "arrowleft") tell(tale.at - 1);
+      return;
+    }
     if (e.metaKey || e.ctrlKey) {
       if (desktop && ["=", "+", "-", "0"].includes(k)) {
         e.preventDefault();
         zoomBy(k === "0" ? 0 : k === "-" ? -0.1 : 0.1);
       }
       // Yazı alanında tarayıcının kendi geri alması çalışır.
-      if ((k !== "z" && k !== "y") || typing) return;
+      if ((k !== "z" && k !== "y") || typing || tale) return;
       e.preventDefault();
       scene.current!.finish();
       // Klavyeyle taşımanın kaydı önce belgeye yazılsın.
@@ -947,6 +1039,7 @@ export default function App() {
       <main
         id="stage"
         ref={stage}
+        inert={!!tale}
         aria-label={name || s.unnamed}
         onDragOver={(e) => e.dataTransfer.types.includes(DRAG) && e.preventDefault()}
         onDrop={(e) => {
@@ -1032,8 +1125,8 @@ export default function App() {
 
       <header id="top">
         <div className="title">
-          <div className="net" inert={!!selected}>
-            <input
+          <div className="net" inert={!!selected || !!tale}>
+            {tale ? <h1 id="name">{name}</h1> : <input
               id="name"
               key={name}
               defaultValue={name}
@@ -1046,10 +1139,10 @@ export default function App() {
                 if (e.key === "Escape") e.currentTarget.value = name;
                 if (e.key === "Escape" || e.key === "Enter") e.currentTarget.blur();
               }}
-            />
-            <button id="more" type="button" aria-label={s.menu} title={s.menu} aria-haspopup="dialog" aria-expanded={!!netMenu} onClick={(e) => setNetMenu({ at: spotOf(e.currentTarget.parentElement!), page: "main" })}>
+            />}
+            {!tale && <button id="more" type="button" aria-label={s.menu} title={s.menu} aria-haspopup="dialog" aria-expanded={!!netMenu} onClick={(e) => setNetMenu({ at: spotOf(e.currentTarget.parentElement!), page: "main" })}>
               <Icon name="open" />
-            </button>
+            </button>}
           </div>
           <div className="focused" inert={!selected}>
             <button id="back" type="button" ref={back} onClick={closeDevice}>
@@ -1120,6 +1213,13 @@ export default function App() {
             </section>
           )}
         </div>
+        {tale ? (
+        <nav>
+          <button type="button" onClick={leave}>
+            {s.leaveStory}
+          </button>
+        </nav>
+        ) : (
         <nav inert={!!selected}>
           <button type="button" id="add" aria-expanded={adding} onClick={() => (setSelected(null), setPhysical(false), setAdding(!adding))}>
             {s.addDevice}
@@ -1134,6 +1234,7 @@ export default function App() {
             {session.status !== "off" && <i className="led up round" />}
           </button>
         </nav>
+        )}
       </header>
 
       <section id="face" aria-label={s.ports} inert={!selected} onPointerDown={grab}>
@@ -1163,7 +1264,20 @@ export default function App() {
 
       <footer inert={adding || !!selected}>
         {running && story()}
-        {pulling ? (
+        {tale ? (
+          <TaleBar
+            s={s}
+            lang={lang}
+            tale={tale}
+            events={events}
+            onAt={tell}
+            onShow={(m, k) => scene.current?.play(m, k)}
+            onLook={(ids) => scene.current?.tour(ids)}
+            onTinker={tinker}
+            onOpen={openStory}
+            onLink={() => copy(storyLink(tale.story.id), s.storyCopied)}
+          />
+        ) : pulling ? (
           <div id="run">
             <p>
               {s.pulling(pulling.from, nowPulled!.aPort, portMedia(nowPulled!.aPort) === "wireless").map((part, i) =>
@@ -1350,6 +1464,7 @@ export default function App() {
           {netMenu.page !== "main" && netItem(`‹ ${s.menu}`, () => setNetMenu({ ...netMenu, page: "main" }), { keep: true })}
           {netMenu.page === "main" && (
             <>
+              {netItem(s.stories, () => setNetMenu({ ...netMenu, page: "stories" }), { keep: true })}
               {netItem(s.puzzleMenu, () => setNetMenu({ ...netMenu, page: "puzzles" }), { keep: true })}
               {netItem(s.labs, () => setNetMenu({ ...netMenu, page: "labs" }), { keep: true })}
               {task && netItem(s.freePlay, () => pickExercise(""))}
@@ -1386,6 +1501,25 @@ export default function App() {
                   {s.github}
                 </a>
               )}
+            </>
+          )}
+          {netMenu.page === "stories" && (
+            <>
+              <p className="note">{s.storiesHint}</p>
+              <div className="scroll">
+                {GROUPS.map((g) => (
+                  <Fragment key={g}>
+                    <h3>{s.storyGroup[g]}</h3>
+                    {stories
+                      .filter((x) => x.group === g)
+                      .map((x) => (
+                        <button key={x.id} type="button" onClick={() => (setNetMenu(null), openStory(x))}>
+                          {x[lang].title}
+                        </button>
+                      ))}
+                  </Fragment>
+                ))}
+              </div>
             </>
           )}
           {netMenu.page === "labs" && (

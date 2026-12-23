@@ -10,26 +10,26 @@ export type PuzzleId = "mask" | "gateway" | "maintenance" | "newcomer" | "floors
 export type Puzzle = { id: PuzzleId; doc: Doc; goals: Goal[]; min?: number; ref?: number };
 
 /** Yerler düz bir plana göre yazılır, burada sahnenin perspektifine yatırılır: sağa giden aşağı, arkaya giden sağa kayar. */
-const at = (x: number, y: number, device: Device) => {
+export const at = (x: number, y: number, device: Device) => {
   const [right, back] = [(x - 320) * 2.35, (290 - y) * 3.6];
   return { x: Math.round(320 + (right * 0.9406 + back * 0.3075) * 0.28), y: Math.round(290 + (right * 0.2045 - back * 0.6333) * 0.28), device };
 };
 /** Sahnedeki yeriyle. Uçlar sağa ve aşağı sıralanıp switch sağ üstte durunca kablolar cihazların ardına ve üst yazıya girmez. */
-const put = (x: number, y: number, device: Device) => ({ x, y, device });
-const host = (kind: Kind, id: string, ip: string, gateway: string | null = null) => withIp(newDevice(kind, id, { gateway }), "eth0", ip);
-const pc = (id: string, ip: string, gateway: string | null = null) => host("pc", id, ip, gateway);
-const sw = (id: string, patch: Partial<Device> = {}) => newDevice("switch", id, patch);
+export const put = (x: number, y: number, device: Device) => ({ x, y, device });
+export const host = (kind: Kind, id: string, ip: string, gateway: string | null = null) => withIp(newDevice(kind, id, { gateway }), "eth0", ip);
+export const pc = (id: string, ip: string, gateway: string | null = null) => host("pc", id, ip, gateway);
+export const sw = (id: string, patch: Partial<Device> = {}) => newDevice("switch", id, patch);
 /** Router, `ips` sırayla Gi0/0, Gi0/1 portlarına yazılır ("ip/önek"). */
-const router = (id: string, ips: string[], patch: Partial<Device> = {}) =>
+export const router = (id: string, ips: string[], patch: Partial<Device> = {}) =>
   ips.reduce((d, cidr, i) => withIp(d, `Gi0/${i}`, cidr.split("/")[0], Number(cidr.split("/")[1] ?? 24)), newDevice("router", id, patch));
-const link = (a: string, aPort: string, b: string, bPort: string, cable = "cat6"): Link => ({ a, aPort, b, bPort, cable });
+export const link = (a: string, aPort: string, b: string, bPort: string, cable = "cat6"): Link => ({ a, aPort, b, bPort, cable });
 const ping = (to: string): Command => ({ type: "ping", from: "PC1", to });
-const ANY = "0.0.0.0/0";
-const rule = (permit: boolean, proto: AclRule["proto"], from: string, to: string, port: number | null = null): AclRule => {
+export const ANY = "0.0.0.0/0";
+export const rule = (permit: boolean, proto: AclRule["proto"], from: string, to: string, port: number | null = null): AclRule => {
   const [[src, a], [dst, b]] = [from.split("/"), to.split("/")];
   return { permit, proto, src, srcPrefix: Number(a), dst, dstPrefix: Number(b), port };
 };
-const port = (d: Device, name: string, patch: Partial<Device["ports"][0]>): Device => ({ ...d, ports: d.ports.map((p) => (p.name === name ? { ...p, ...patch } : p)) });
+export const port = (d: Device, name: string, patch: Partial<Device["ports"][0]>): Device => ({ ...d, ports: d.ports.map((p) => (p.name === name ? { ...p, ...patch } : p)) });
 
 /** İlk açılışta görülen ağ. Switch sağ üstte durur ki PC'lerin arkasından çıkan üç kablo da hiçbir cihazın ardına girmeden ulaşsın. */
 export const defaultDoc: Doc = {

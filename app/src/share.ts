@@ -19,6 +19,11 @@ export const embedCode = (link: string, title: string) => `<iframe src="${link.r
 
 export const hasLink = () => location.hash.startsWith(KEY);
 
+const STORY = "#hikaye=";
+export const storyLink = (id: string) => HOME + STORY + id;
+/** Adresteki hikâyenin kimliği. */
+export const linkedStory = () => (!embed && location.hash.startsWith(STORY) ? location.hash.slice(STORY.length) : null);
+
 /** Kablosuz şifresi olan ağ. Link şifresiz hazırlanır, eklenmesini kullanıcı ayrıca ister. */
 export const hasSecret = (doc: Doc) => doc.nodes.some((n) => n.device.wifi?.key);
 export const withoutSecret = (doc: Doc): Doc => ({ ...doc, nodes: doc.nodes.map((n) => (n.device.wifi?.key ? { ...n, device: { ...n.device, wifi: { ...n.device.wifi, key: "" } } } : n)) });

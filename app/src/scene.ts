@@ -564,9 +564,12 @@ export function createScene(root: HTMLElement, on: Handlers, still = false) {
     return { view: { x: e, y: top, w: W - e * 2, h: H - bottom - top - r } };
   }
   const everything = () => [...view.nodes.map((n) => bodyOf(n.id, at[n.id])), ...Object.values(view.areas).map((a) => ({ x: a.x * K, y: a.y * K, w: a.w * K, h: a.h * K }))];
+  /** Hikâyenin o adımda gösterdiği cihazlar. Aralarındaki kablo da kadraja girer. */
+  let tour: Set<string> | null = null;
+  const toured = () => [...view.nodes.filter((n) => tour!.has(n.id)).map((n) => bodyOf(n.id, at[n.id])), ...runs.filter((r) => tour!.has(r.e.source) && tour!.has(r.e.target)).flatMap((r) => dots({ ...r, pts: rest(r, true) })).map((q) => ({ ...q, w: 0, h: 0 }))];
   const whole = (): Cam => {
     const { view: v } = rect();
-    const all = everything();
+    const all = tour ? toured() : everything();
     if (!all.length) return { x: innerWidth / 2, y: innerHeight / 2, z: 0.7 };
     // Alttaki adlar da kadraja girsin.
     return fit(around(all), { ...v, h: Math.max(80, v.h - 3.6 * rem()) }, narrow() ? 0.8 : 1.15);
@@ -1280,6 +1283,13 @@ export function createScene(root: HTMLElement, on: Handlers, still = false) {
     middle: () => pointToDoc(innerWidth / 2, innerHeight / 2),
     /** Bütün ağı yeniden kadraja alır. */
     whole: () => ((home = null), aim()),
+    /** Yalnız bu cihazları kadraja alır, null bütün ağa döner. */
+    tour: (ids: string[] | null) => {
+      if (!ids && !tour) return;
+      tour = ids && new Set(ids);
+      home = null;
+      aim();
+    },
     zoom: (k: number) => zoom(innerWidth / 2, innerHeight / 2, k),
     finish: settle,
     focusDevice,

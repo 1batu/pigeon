@@ -28,6 +28,7 @@ ARP'nin nasıl çözüldüğünü ve switch'in MAC tablosunu nasıl öğrendiği
   `show ... | include`), kısaltma, Tab ve `?`
 - **Görsel öğretim:** paket animasyonu, adım adım zaman çizgisi, olay günlüğü, çerçeve katmanları, MAC ve ARP tabloları
 - **Alıştırmalar:** on iki bozuk ağ görevi ve otomatik kontrol
+- **Nasıl çalışır?:** günlük hayattan 21 kısa hikâye. Filme basınca ne oluyor, mesajınız arkadaşınıza nasıl ulaşıyor, kafedeki Wi-Fi gerçekten kafenin mi. Bitince ağı kurcalayabilirsiniz
 - **Bulmacalar:** on iki bozuk ağ, dördü zor. Kendi bozuk ağınızı da link olarak yollayabilirsiniz, açan kişi onarıp kaç hamlede yaptığını paylaşır
 - **Wireshark:** seçilen kablodan geçen paketleri `.pcap` dosyası olarak indirme
 - **Paylaşma:** ağın tamamı tek linke sığar, canlı hâli başka bir sayfaya gömülebilir
