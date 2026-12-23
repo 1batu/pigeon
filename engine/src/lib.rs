@@ -5,6 +5,7 @@
 //! Simülasyon her seferinde baştan oynatılır (deterministik): önce açılış (STP + DHCP), sonra komutlar.
 
 mod cli;
+pub mod pcap;
 mod sim;
 
 pub use cli::{complete, exec, Mode, Reply, Session};
@@ -341,7 +342,7 @@ impl Service {
     }
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum RouteProto {
     Rip,
@@ -349,7 +350,7 @@ pub enum RouteProto {
 }
 
 /// IP paketinin taşıdığı yük: ICMP iletisi ya da UDP/TCP parçası.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Body {
     EchoRequest { seq: u16 },
@@ -359,7 +360,7 @@ pub enum Body {
     Tcp { sport: u16, dport: u16, app: App },
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum App {
     DnsQuery { name: String },
@@ -377,7 +378,7 @@ pub enum App {
     Sip { op: SipOp, number: String, caller: Option<IpAddr> },
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum SipOp {
     Register,
@@ -387,7 +388,7 @@ pub enum SipOp {
     NotFound,
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum DhcpOp {
     Discover,
@@ -396,7 +397,7 @@ pub enum DhcpOp {
     Ack,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Payload {
     ArpRequest { sender_ip: Ipv4Addr, target_ip: Ipv4Addr },
@@ -417,7 +418,7 @@ pub enum Payload {
     Capwap { join: bool },
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 pub struct Frame {
     pub src: String,
     pub dst: String,
@@ -427,7 +428,7 @@ pub struct Frame {
     pub payload: Payload,
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum DropReason {
     /// Hedef MAC ya da IP bu cihaz değil (yayılan çerçeveyi alan diğer cihazlar).
@@ -457,14 +458,14 @@ pub enum DropReason {
 }
 
 /// Her olay `t` anında olur; `transmit` kabloda t → t+1 arasında yol alır.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 pub struct Event {
     pub t: u32,
     #[serde(flatten)]
     pub kind: Ev,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Ev {
     Transmit { link: usize, from: String, to: String, frame: Frame },

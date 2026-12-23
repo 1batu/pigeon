@@ -1,7 +1,7 @@
 //! Arayüz ile motor arasındaki tek kapı: JSON girer, JSON çıkar.
 //! Az ve kalın çağrılar; paket başına sınır geçişi yok.
 
-use pigeon_engine::{Command, Session};
+use pigeon_engine::{Command, Event, Session};
 use wasm_bindgen::prelude::*;
 
 fn err(e: String) -> JsError {
@@ -28,4 +28,11 @@ pub fn console(topology: &str, commands: &str, device: &str, session: &str, line
 #[wasm_bindgen]
 pub fn complete(kind: &str, mode: &str, line: &str) -> Result<String, JsError> {
     Ok(pigeon_engine::complete(serde_json::from_str(kind)?, serde_json::from_str(mode)?, line))
+}
+
+/// Seçilen kablo sırasından geçen kareleri klasik pcap baytlarına çevirir.
+#[wasm_bindgen]
+pub fn export_pcap(events: &str, link: usize) -> Result<Vec<u8>, JsError> {
+    let list: Vec<Event> = serde_json::from_str(events)?;
+    pigeon_engine::pcap::export(&list, link).map_err(err)
 }

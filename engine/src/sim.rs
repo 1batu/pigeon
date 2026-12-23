@@ -220,7 +220,7 @@ impl<'a> Sim<'a> {
             transmits: 0,
             probe: None,
             fetch: None,
-            next_port: 49151,
+            next_port: 50000,
             flows: vec![HashSet::new(); n],
             joined: vec![None; n],
             phones: vec![HashMap::new(); n],
@@ -658,11 +658,15 @@ impl<'a> Sim<'a> {
         if !already_asking {
             // IPv4'te ARP, IPv6'da komşu keşfi sorar. route() aynı aileden arayüz döndürür.
             let (dst, payload) = match (iface.ip, hop) {
-                (IpAddr::V4(sender_ip), IpAddr::V4(target_ip)) => (BROADCAST, Payload::ArpRequest { sender_ip, target_ip }),
-                (IpAddr::V6(sender), IpAddr::V6(target)) => (ALL_NODES, Payload::NdSolicit { sender, target }),
+                (IpAddr::V4(sender_ip), IpAddr::V4(target_ip)) => (BROADCAST.to_string(), Payload::ArpRequest { sender_ip, target_ip }),
+                (IpAddr::V6(sender), IpAddr::V6(target)) => {
+                    let o = target.octets();
+                    let mac = format!("33:33:ff:{:02x}:{:02x}:{:02x}", o[13], o[14], o[15]);
+                    (mac, Payload::NdSolicit { sender, target })
+                }
                 _ => return,
             };
-            self.send(t, dev, iface.port, Frame { src: my_mac, dst: dst.into(), vlan: iface.vlan, payload });
+            self.send(t, dev, iface.port, Frame { src: my_mac, dst, vlan: iface.vlan, payload });
         }
     }
 
