@@ -1,6 +1,6 @@
-// Fiziksel görünüm: cihazlar konumlara (oda, kabin) yerleştirilir; konumlar arası kablolar listelenir.
+// Fiziksel görünüm: cihazlar konumlara (oda, kabin) yerleştirilir, konumlar arası kablolar listelenir.
 // Konum yalnızca yerleşimi anlatır, simülasyonu etkilemez. Varsayılan konumun anahtarı boş dizgedir.
-import type { Kind } from "./engine";
+import { Shot } from "./Drawer";
 import { Faceplate } from "./Faceplate";
 import type { S } from "./i18n";
 import type { DeviceNode, Wire } from "./model";
@@ -10,16 +10,15 @@ type Props = {
   nodes: DeviceNode[];
   edges: Wire[];
   byId: Map<string, DeviceNode>;
-  images: Record<Kind, string>;
   places: Record<string, string>;
   rooms: string[];
-  selected: string | null;
   onSelect: (id: string) => void;
   onPlace: (id: string, room: string) => void;
   onRooms: (rooms: string[], renamed?: [string, string]) => void;
+  onClose: () => void;
 };
 
-export function Physical({ s, nodes, edges, byId, images, places, rooms, selected, onSelect, onPlace, onRooms }: Props) {
+export function Physical({ s, nodes, edges, byId, places, rooms, onSelect, onPlace, onRooms, onClose }: Props) {
   const all = ["", ...rooms];
   const roomOf = (id: string) => (rooms.includes(places[id]) ? places[id] : "");
   const label = (room: string) => room || s.defaultRoom;
@@ -40,31 +39,39 @@ export function Physical({ s, nodes, edges, byId, images, places, rooms, selecte
   };
 
   return (
-    <section className="glass card physical">
+    <section className="physical" aria-label={s.physical}>
+      <header>
+        <h1>{s.physical}</h1>
+        <button onClick={addRoom}>{s.addRoom}</button>
+        <button onClick={onClose} autoFocus>
+          {s.logical}
+        </button>
+      </header>
       <div className="rooms">
         {all.map((room) => {
           const here = nodes.filter((n) => roomOf(n.id) === room);
           return (
-            <div className="room" key={room}>
+            <div className="place" key={room}>
               {room === "" ? (
-                <h3>{s.defaultRoom}</h3>
+                <h2>{s.defaultRoom}</h2>
               ) : (
                 <input
                   key={room}
-                  className="room-name"
                   defaultValue={room}
                   aria-label={s.roomName}
                   onBlur={(e) => rename(room, e.target.value.trim())}
                   onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                 />
               )}
-              {!here.length && <p className="muted">{s.emptyRoom}</p>}
+              {!here.length && <p className="note">{s.emptyRoom}</p>}
               {here.map((n) => (
-                <div key={n.id} className={`tile ${selected === n.id ? "selected" : ""}`} onClick={() => onSelect(n.id)}>
-                  <div className="row tile-head">
-                    <img src={images[n.data.kind]} alt="" />
-                    <b className="grow">{n.id}</b>
-                    <select value={room} onChange={(e) => onPlace(n.id, e.target.value)} onClick={(e) => e.stopPropagation()} aria-label={`${n.id}: ${s.moveTo}`}>
+                <div key={n.id} className="tile">
+                  <div className="tile-head">
+                    <button className="tile-name" onClick={() => onSelect(n.id)}>
+                      <Shot kind={n.data.kind} />
+                      <b>{n.id}</b>
+                    </button>
+                    <select value={room} onChange={(e) => onPlace(n.id, e.target.value)} aria-label={`${n.id}: ${s.moveTo}`}>
                       {all.map((r) => (
                         <option key={r} value={r}>
                           {label(r)}
@@ -72,15 +79,12 @@ export function Physical({ s, nodes, edges, byId, images, places, rooms, selecte
                       ))}
                     </select>
                   </div>
-                  <Faceplate device={n.data} edges={edges} byId={byId} />
+                  <Faceplate tight s={s} device={n.data} edges={edges} byId={byId} />
                 </div>
               ))}
             </div>
           );
         })}
-        <button className="add-room" onClick={addRoom}>
-          ＋ {s.addRoom}
-        </button>
       </div>
       {runs.size > 0 && (
         <ul className="runs">

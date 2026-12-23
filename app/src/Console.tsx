@@ -1,4 +1,4 @@
-// Cihaz konsolu: komutlar Rust motorunda çalışır; ayar değişirse belgeye yazılır, ping/tracert tuvalde oynar.
+// Cihaz konsolu: komutlar Rust motorunda çalışır, ayar değişirse belgeye yazılır, ping ve tracert sahnede oynar.
 import { useEffect, useRef, useState } from "react";
 import { complete, consoleExec, type Command, type Device, type Session, type Topology } from "./engine";
 import type { S } from "./i18n";
@@ -10,11 +10,10 @@ type Props = {
   history: Command[];
   onDevice: (d: Device) => void;
   onRun: (c: Command) => void;
-  onClose: () => void;
   lang: string;
 };
 
-export function Console({ s, device, topology, history, onDevice, onRun, onClose, lang }: Props) {
+export function Console({ s, device, topology, history, onDevice, onRun, lang }: Props) {
   const [lines, setLines] = useState<string[]>([]);
   const [session, setSession] = useState<Session>({ mode: "user" });
   const [prompt, setPrompt] = useState(`${device.id}> `);
@@ -41,13 +40,13 @@ export function Console({ s, device, topology, history, onDevice, onRun, onClose
       if (r.device) onDevice(r.device);
       if (r.run) onRun(r.run);
     } catch (e) {
-      setLines((l) => [...l, prompt + line, `% ${e instanceof Error ? e.message : e}`]);
+      setLines((l) => [...l, prompt + line, `% ${s.failure(e instanceof Error ? e.message : String(e))}`]);
     }
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") submit();
-    else if (e.key === "Tab") {
+    else if (e.key === "Tab" && input && !e.shiftKey) {
       e.preventDefault();
       setInput(complete(device.kind, session.mode, input));
     } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
@@ -59,25 +58,29 @@ export function Console({ s, device, topology, history, onDevice, onRun, onClose
   };
 
   return (
-    <section className="glass card console">
-      <header>
-        <h3>
-          {s.console} · {device.id}
-        </h3>
-        <button onClick={onClose} aria-label={s.close}>
-          ✕
-        </button>
-      </header>
-      <div className="screen" onClick={(e) => e.currentTarget.querySelector("input")?.focus()}>
-        <p className="muted">{s.consoleHint}</p>
-        {lines.map((l, i) => (
-          <pre key={i}>{l}</pre>
-        ))}
-        <div className="prompt" ref={end}>
-          <span>{prompt}</span>
-          <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey} autoFocus spellCheck={false} autoCapitalize="off" aria-label={s.console} />
-        </div>
+    <div className="console" onClick={(e) => !getSelection()?.toString() && e.currentTarget.querySelector("input")?.focus()}>
+      <p className="note">{s.consoleHint}</p>
+      {lines.map((l, i) => (
+        <Line key={i} text={l} />
+      ))}
+      <div className="prompt" ref={end}>
+        <span>{prompt}</span>
+        <input data-first value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey} autoFocus spellCheck={false} autoCapitalize="off" autoComplete="off" aria-label={s.console} />
       </div>
-    </section>
+    </div>
+  );
+}
+
+/** Motor sütunları boşlukla hizalar. Yazı eşit genişlikte olmadığı için arada iki boşluk olan satır tablo satırı olur. */
+function Line({ text }: { text: string }) {
+  const cells = text.split(/(?<=\S) {2,}(?=\S)/);
+  return cells.length < 2 ? (
+    <pre>{text}</pre>
+  ) : (
+    <div className="cells">
+      {cells.map((c, i) => (
+        <span key={i}>{c}</span>
+      ))}
+    </div>
   );
 }

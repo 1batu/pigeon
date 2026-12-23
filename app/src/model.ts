@@ -1,15 +1,15 @@
-// Tuval belgesi (cihazlar + kablolar), port ve kablo kataloğu, dosya biçimi.
+// Belge (cihazlar + kablolar), port ve kablo kataloğu, dosya biçimi.
 // Cihaz ayarı motorun Device tipiyle aynıdır: panel de konsol da aynı veriyi değiştirir.
-import type { Edge, Node } from "@xyflow/react";
-import type { Command, Device, Kind, Link, Port, Topology } from "./engine";
+import type { Command, Device, Kind, Link, Port, SimEvent, Topology } from "./engine";
+import type { Why } from "./i18n";
 
-export type DeviceNode = Node<Device>;
+export type DeviceNode = { id: string; position: { x: number; y: number }; data: Device };
 export type WireData = { aPort: string; bPort: string; cable: string };
-export type Wire = Edge<WireData>;
+export type Wire = { id: string; source: string; target: string; data: WireData };
 
 export type Media = "copper" | "fiber" | "serial" | "console" | "wireless" | "coax" | "power";
 
-/** Kablo türleri; `mbps` kablonun taşıyabildiği en yüksek hız. */
+/** Kablo türleri, `mbps` kablonun taşıyabildiği en yüksek hız. */
 export const CABLES: Record<string, { media: Media; mbps: number }> = {
   cat5: { media: "copper", mbps: 100 },
   cat5e: { media: "copper", mbps: 1000 },
@@ -88,6 +88,37 @@ export const isRouter = (kind: Kind) => kind === "router" || kind === "firewall"
 /** Köprüleyip VLAN arayüzüyle yönlendiren cihazlar. */
 export const isHybrid = (kind: Kind) => kind === "l3switch" || kind === "homerouter";
 
+/** Cihazın gerçekten kullandığı adresler ("ip/önek"), önce IPv4. Motorun kuralıyla aynı: DHCP açıksa portta kalmış eski
+ *  IPv4 adresi, otomatik IPv6 açıksa elle yazılmış IPv6 adresi sayılmaz, yalnız alınan adres sayılır. Adres okuyan her yer bunu kullanır. */
+export function addressesOf(d: Device, events: SimEvent[]): string[] {
+  const got = (type: "dhcpBound" | "slaac") => events.flatMap((e) => (e.type === type && e.device === d.id ? [`${e.ip}/${e.prefix}`] : []));
+  const cidr = (x: { ip?: string | null; prefix: number }) => (x.ip ? [`${x.ip}/${x.prefix}`] : []);
+  const own = isHost(d.kind);
+  return [
+    ...(d.dhcpClient ? got("dhcpBound") : d.ports.flatMap((p) => (own || p.routed ? cidr(p) : []))),
+    ...(isHybrid(d.kind) ? (d.svis ?? []).flatMap(cidr) : []),
+    ...(own && !d.dhcpClient ? d.ports.flatMap((p) => [...(p.secondary ?? []), ...(p.subs ?? [])].flatMap(cidr)) : []),
+    ...(own ? (d.ip6Auto ? got("slaac") : d.ports.flatMap((p) => cidr({ ip: p.ip6, prefix: p.prefix6 ?? 64 }))) : []),
+  ];
+}
+
+/** Kaynağın komutu neden hiç gönderemediği, adresi varsa null. `target` hangi tür adresin gerektiğini söyler. */
+export function noAddress(d: Device, target: string, nodes: DeviceNode[], events: SimEvent[]): Why | null {
+  if (!d.powered) return "off";
+  const six = target.includes(":");
+  const four = /^[\d.]+\.\d+$/.test(target);
+  if (addressesOf(d, events).some((a) => (six ? a.includes(":") : !four || !a.includes(":")))) return null;
+  if (six) return d.ip6Auto ? "slaac" : "none6";
+  if (!d.dhcpClient) return four ? "none4" : "none";
+  // İstek istemcinin MAC adresiyle izlenir, hangi cihaza vardığı böyle bilinir.
+  const asks = events.flatMap((e) => (e.type === "transmit" && e.frame.payload.type === "dhcp" && e.frame.payload.op === "discover" ? [{ from: e.from, to: e.to, client: e.frame.payload.client }] : []));
+  const mine = asks.find((a) => a.from === d.id)?.client;
+  if (!mine) return "dhcpLink";
+  if (!nodes.some((n) => n.data.dhcpPool && n.data.powered)) return "dhcpNone";
+  const full = events.some((e) => e.type === "dropped" && e.reason === "poolEmpty" && asks.some((a) => a.client === mine && a.to === e.device));
+  return full ? "dhcpFull" : "dhcpSilent";
+}
+
 export function newDevice(kind: Kind, id: string, patch: Partial<Device> = {}): Device {
   const base = {
     id,
@@ -125,27 +156,49 @@ export const withIp = (d: Device, port: string, ip: string, prefix = 24): Device
 });
 
 export const wiresOf = (id: string, edges: Wire[]) => edges.filter((e) => e.source === id || e.target === id);
-export const portOf = (id: string, e: Wire) => (e.source === id ? e.data!.aPort : e.data!.bPort);
+export const portOf = (id: string, e: Wire) => (e.source === id ? e.data.aPort : e.data.bPort);
 /** Belirli ortamda, kablo takılmamış portlar. */
 export const freePorts = (d: Device, edges: Wire[], media: Media) => {
   const used = new Set(wiresOf(d.id, edges).map((e) => portOf(d.id, e)));
   return d.ports.filter((p) => portMedia(p.name) === media && !used.has(p.name)).map((p) => p.name);
 };
 
+/** Kendiliğinden bağlarken denenen türler. Konsol kablosu veri taşımaz, ancak portu ya da türü seçilince takılır. */
+const AUTO: Media[] = ["copper", "fiber", "wireless", "coax", "serial", "power"];
+/** `port` verilmediyse iki cihazda da boş portu olan ilk tür kullanılır. `cableOf`: o türden hangi kablo. */
+export function planWire(a: Device, b: Device, port: string | undefined, edges: Wire[], cableOf: (m: Media) => string): WireData | null {
+  for (const m of port ? [portMedia(port)] : AUTO) {
+    const free = freePorts(a, edges, m);
+    const [aPort, bPort] = [port ? free.find((p) => p === port) : free[0], freePorts(b, edges, m)[0]];
+    if (aPort && bPort) return { cable: cableOf(m), aPort, bPort };
+  }
+  return null;
+}
+
 export function toTopology(nodes: DeviceNode[], edges: Wire[]): Topology {
-  return { devices: nodes.map((n) => n.data), links: edges.map((e) => ({ a: e.source, b: e.target, ...e.data! })) };
+  return { devices: nodes.map((n) => n.data), links: edges.map((e) => ({ a: e.source, b: e.target, ...e.data })) };
 }
 
 /** Eğitmenin dosyaya koyduğu görev: metin + ulaşılması gereken hedefler. Her hedef ayrı puanlanır. */
-/// `lock`: düzenleme parolasının özeti; varsa etkinlik parolasız değiştirilemez.
-export type Activity = { title: string; text: string; goals: Command[]; lock?: { salt: string; hash: string } };
+/// `lock`: düzenleme parolasının özeti, varsa etkinlik parolasız değiştirilemez.
+/// `puzzle`: çözerken hamle sayılan etkinlik. `id` hazır bulmacanın adıdır, metni okuyanın dilinde gösterilir.
+/// Mühre girmez ki bulmacalar eski sürümlerde sıradan etkinlik olarak uyarısız açılsın.
+/** Hedef: komut başarılı olmalı. `not`: ulaşılmamalı. `without`: bu cihaz kapalıyken de geçmeli. */
+export type Goal = Command & { not?: true; without?: string };
+export type Activity = { title: string; text: string; goals: Goal[]; lock?: { salt: string; hash: string }; puzzle?: { id?: string } };
 /** Komutun hedefi: adres, ad ya da telefon numarası. */
 export const goalTarget = (g: Command) => ("to" in g ? g.to : "host" in g ? g.host : "number" in g ? g.number : g.name);
-export const goalText = (g: Command) => `${g.from} ${g.type} ${goalTarget(g)}`;
-/** "PC1 ping 10.0.0.2" ya da "PC1 web site.com"; tanınmazsa null. */
-export function parseGoal(line: string): Command | null {
-  const [from, verb, target, extra] = line.trim().split(/\s+/);
-  if (!target || extra) return null;
+export const goalText = (g: Goal) => `${g.from} ${g.not ? "no" : ""}${g.type} ${goalTarget(g)}${g.without ? ` without ${g.without}` : ""}`;
+/** "PC1 ping 10.0.0.2", "PC1 web site.com", "PC1 noping 10.0.0.9" ya da "PC1 ping 10.0.0.2 without SW2", tanınmazsa null. */
+export function parseGoal(line: string): Goal | null {
+  const [from, word, target, extra, without, more] = line.trim().split(/\s+/);
+  if (!target || (extra && (extra !== "without" || !without || more))) return null;
+  const verb = word.replace(/^no/, "");
+  const rest = { ...(verb !== word ? { not: true as const } : {}), ...(without ? { without } : {}) };
+  const c = command(from, verb, target);
+  return c && { ...c, ...rest };
+}
+function command(from: string, verb: string, target: string): Command | null {
   return verb === "ping" ? { type: "ping", from, to: target } : verb === "web" ? { type: "web", from, host: target } : verb === "call" ? { type: "call", from, number: target } : null;
 }
 
@@ -164,17 +217,18 @@ function seal(a: Activity) {
   return [h2, h1].map((h) => (h >>> 0).toString(16).padStart(8, "0")).join("");
 }
 
-/** `places`: cihazın bulunduğu konum (fiziksel görünüm); `rooms`: konum adları, boş olanlar dahil. */
-export type Doc = { version: 2; nodes: { x: number; y: number; device: Device }[]; links: Link[]; places?: Record<string, string>; rooms?: string[]; activity?: Activity | null; seal?: string; areas?: Record<string, Area> };
-/** Tuvale çizilmiş odanın dikdörtgeni; anahtar oda adıdır. İçine bırakılan cihaz o odaya yerleşir. */
+/** `name`: ağın adı, eski dosyalarda yoktur. `places`: cihazın bulunduğu konum (fiziksel görünüm), `rooms`: konum adları, boş olanlar dahil. */
+export type Doc = { version: 2; name?: string; nodes: { x: number; y: number; device: Device }[]; links: Link[]; places?: Record<string, string>; rooms?: string[]; activity?: Activity | null; seal?: string; areas?: Record<string, Area> };
+/** Sahneye çizilmiş odanın dikdörtgeni, anahtar oda adıdır. İçine bırakılan cihaz o odaya yerleşir. */
 export type Area = { x: number; y: number; w: number; h: number };
 export const VERSION = 2;
-export type Loaded = { nodes: DeviceNode[]; edges: Wire[]; places: Record<string, string>; rooms: string[]; activity: Activity | null; areas: Record<string, Area>; tampered: boolean };
+export type Loaded = { name: string; nodes: DeviceNode[]; edges: Wire[]; places: Record<string, string>; rooms: string[]; activity: Activity | null; areas: Record<string, Area>; tampered: boolean };
 /** Belgenin karşılaştırma anahtarı (geri al, otomatik kayıt ve birlikte çalışma aynı metni kullanır). */
-export const keyOf = (l: Loaded) => JSON.stringify(toDoc(l.nodes, l.edges, l.places, l.rooms, l.activity, l.areas, l.tampered));
+export const keyOf = (l: Loaded) => JSON.stringify(toDoc(l.nodes, l.edges, l.places, l.rooms, l.activity, l.areas, l.tampered, l.name));
 
-export function toDoc(nodes: DeviceNode[], edges: Wire[], places: Record<string, string> = {}, rooms: string[] = [], activity: Activity | null = null, areas: Record<string, Area> = {}, tampered = false): Doc {
+export function toDoc(nodes: DeviceNode[], edges: Wire[], places: Record<string, string> = {}, rooms: string[] = [], activity: Activity | null = null, areas: Record<string, Area> = {}, tampered = false, name = ""): Doc {
   return {
+    ...(name ? { name } : {}),
     ...(Object.keys(areas).length ? { areas } : {}),
     // Dışarıda değiştirilmiş etkinlik yeniden mühürlenmez: uyarı sonraki açılışlarda da görünür.
     ...(activity ? { activity, seal: tampered ? "" : seal(activity) } : {}),
@@ -190,7 +244,7 @@ export function toDoc(nodes: DeviceNode[], edges: Wire[], places: Record<string,
 export class NewerFile extends Error {}
 
 // v1 (port adı olmayan ilk biçim) → v2: cihazın adresi ilk porta, kablolar sırayla boş bakır portlara yazılır.
-// v1'in bütün alanları taşınır (tür, adres, ağ geçidi, rota metni, kablodaki router adresi); yeni sürüm çıkınca buraya bir adım eklenir.
+// v1'in bütün alanları taşınır (tür, adres, ağ geçidi, rota metni, kablodaki router adresi), yeni sürüm çıkınca buraya bir adım eklenir.
 function upgrade(raw: any): unknown {
   if (raw?.version !== 1 || !Array.isArray(raw.nodes) || !Array.isArray(raw.edges)) return raw;
   const devices = new Map<string, Device>();
@@ -231,10 +285,10 @@ export function fromDoc(raw: unknown): Loaded {
       throw bad();
     if (d.ports.some((p) => typeof p?.name !== "string")) throw bad();
     ports.set(d.id, new Set(d.ports.map((p) => p.name)));
-    // Eksik alanlar varsayılanla tamamlanır; böylece elle yazılmış kısa dosyalar da açılır.
+    // Eksik alanlar varsayılanla tamamlanır, böylece elle yazılmış kısa dosyalar da açılır.
     const base = newDevice(d.kind, d.id);
     const device = { ...base, ...d, ports: d.ports.map((p) => ({ ...newPort(p.name), ...p })) };
-    return { id: d.id, type: "device", position: { x, y }, data: device } satisfies DeviceNode;
+    return { id: d.id, position: { x, y }, data: device } satisfies DeviceNode;
   });
   const used = new Set<string>();
   const edges = doc.links.map((l, i) => {
@@ -242,14 +296,15 @@ export function fromDoc(raw: unknown): Loaded {
     if (!ports.get(l.a)?.has(l.aPort) || !ports.get(l.b)?.has(l.bPort) || l.a === l.b || ends.some((e) => used.has(e))) throw bad();
     ends.forEach((e) => used.add(e));
     const cable = l.cable in CABLES ? l.cable : "cat6";
-    return { id: `w${i}-${l.a}-${l.b}`, source: l.a, target: l.b, type: "wire", data: { aPort: l.aPort, bPort: l.bPort, cable } } satisfies Wire;
+    return { id: `w${i}-${l.a}-${l.b}`, source: l.a, target: l.b, data: { aPort: l.aPort, bPort: l.bPort, cable } } satisfies Wire;
   });
   const text = (x: unknown): x is string => typeof x === "string";
   const places = Object.fromEntries(Object.entries(doc.places ?? {}).filter(([id, room]) => ports.has(id) && text(room)));
   const a = doc.activity;
   const goals = Array.isArray(a?.goals) ? a.goals.flatMap((g) => parseGoal(goalText(g)) ?? []) : [];
   const lock = text(a?.lock?.salt) && text(a?.lock?.hash) ? { lock: { salt: a.lock.salt, hash: a.lock.hash } } : {};
-  const activity: Activity | null = a && goals.length ? { title: text(a.title) ? a.title : "", text: text(a.text) ? a.text : "", goals, ...lock } : null;
+  const puzzle = a?.puzzle && typeof a.puzzle === "object" ? { puzzle: text(a.puzzle.id) ? { id: a.puzzle.id } : {} } : {};
+  const activity: Activity | null = a && goals.length ? { title: text(a.title) ? a.title : "", text: text(a.text) ? a.text : "", goals, ...lock, ...puzzle } : null;
   // Mühür tutmuyorsa etkinlik uygulamanın dışında değiştirilmiştir.
   const tampered = !!activity && doc.seal !== seal(activity);
   const rooms = Array.isArray(doc.rooms) ? doc.rooms.filter(text) : [];
@@ -259,12 +314,12 @@ export function fromDoc(raw: unknown): Loaded {
       return rooms.includes(name) && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0 ? [[name, { x: box[0], y: box[1], w: box[2], h: box[3] }]] : [];
     }),
   );
-  return { nodes, edges, places, rooms, activity, areas, tampered };
+  return { name: text(doc.name) ? doc.name.trim().slice(0, 60) : "", nodes, edges, places, rooms, activity, areas, tampered };
 }
 
 /**
  * Gerçek ağdan belge üretir: ağ geçidi router, bu bilgisayar ve görülen her cihaz birer bilgisayar olur.
- * Gerçek kablolama bilinemez; cihazlar sekizerli switch'lere dizilir.
+ * Gerçek kablolama bilinemez, cihazlar sekizerli switch'lere dizilir.
  */
 export function lanDoc(lan: { me: string; gateway: string | null; hosts: [string, string][] }, meName: string): Doc {
   const num = (ip: string) => ip.split(".").reduce((n, o) => n * 256 + Number(o), 0);
@@ -273,17 +328,17 @@ export function lanDoc(lan: { me: string; gateway: string | null; hosts: [string
   // Bütün adresleri kapsayan en dar ağ (en çok /24, en az /16).
   const spread = [gateway, ...ips].reduce((bits, ip) => bits | (num(ip) ^ num(gateway)), 0);
   const prefix = Math.max(16, Math.min(24, 32 - (spread ? Math.floor(Math.log2(spread)) + 1 : 0)));
-  const nodes: Doc["nodes"] = [{ x: 0, y: -170, device: withIp(newDevice("router", "Modem"), "Gi0/0", gateway, prefix) }];
+  const nodes: Doc["nodes"] = [{ x: 120, y: -260, device: withIp(newDevice("router", "Modem"), "Gi0/0", gateway, prefix) }];
   const links: Link[] = [];
   ips.forEach((ip, i) => {
     const [group, slot] = [Math.floor(i / 7), i % 7];
     const sw = `SW${group + 1}`;
     if (slot === 0) {
-      nodes.push({ x: group * 560, y: 0, device: newDevice("switch", sw) });
+      nodes.push({ x: group * 860, y: 0, device: newDevice("switch", sw) });
       links.push(group ? { a: `SW${group}`, aPort: "Fa0/8", b: sw, bPort: "Gi0/1", cable: "cat6" } : { a: "Modem", aPort: "Gi0/0", b: sw, bPort: "Gi0/1", cable: "cat6" });
     }
     const id = i === 0 ? meName : `PC-${ip.split(".").slice(2).join("-")}`;
-    nodes.push({ x: group * 560 + (slot % 4) * 130 - 195, y: 170 + Math.floor(slot / 4) * 150, device: withIp(newDevice("pc", id, { gateway }), "eth0", ip, prefix) });
+    nodes.push({ x: group * 860 + (slot % 4) * 200 - 300, y: 200 + Math.floor(slot / 4) * 220, device: withIp(newDevice("pc", id, { gateway }), "eth0", ip, prefix) });
     links.push({ a: id, aPort: "eth0", b: sw, bPort: `Fa0/${slot + 1}`, cable: "cat6" });
   });
   return { version: 2, nodes, links };
@@ -295,8 +350,8 @@ export function wireUp(byId: Map<string, DeviceNode>, e: Wire) {
     const d = byId.get(id)?.data;
     return !!d && d.powered && !d.ports.find((p) => p.name === portOf(id, e))?.shutdown;
   };
-  return e.data!.cable !== "console" && end(e.source) && end(e.target);
+  return e.data.cable !== "console" && end(e.source) && end(e.target);
 }
 
 /** Bağlantı hızı: iki port ve kablodan en yavaş olan. */
-export const wireMbps = (e: Wire) => Math.min(portMbps(e.data!.aPort), portMbps(e.data!.bPort), CABLES[e.data!.cable]?.mbps ?? 0);
+export const wireMbps = (e: Wire) => Math.min(portMbps(e.data.aPort), portMbps(e.data.bPort), CABLES[e.data.cable]?.mbps ?? 0);

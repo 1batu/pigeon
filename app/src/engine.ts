@@ -1,5 +1,5 @@
 // Rust motorunun (WASM) TS tarafı. Tipler engine/src/lib.rs ile birebir aynı tutulmalı.
-import init, { complete as wasmComplete, console as wasmConsole, simulate as wasmSimulate } from "../engine-pkg/engine.js";
+import init, { complete as wasmComplete, console as wasmConsole, export_pcap, simulate as wasmSimulate } from "../engine-pkg/engine.js";
 
 export type Kind = "pc" | "laptop" | "server" | "cloud" | "router" | "switch" | "ap" | "hub" | "modem" | "phone" | "tablet" | "printer" | "mesh" | "powerline" | "repeater" | "bridge" | "l3switch" | "homerouter" | "firewall" | "wlc" | "lap" | "ipphone";
 export type SubIf = { vlan: number; ip: string; prefix: number };
@@ -123,10 +123,16 @@ export type Reply = { output: string[]; session: Session; prompt: string; device
 
 const ready = init();
 
-/** Önce açılış (STP, DHCP), sonra komutlar sırayla; tablolar komutlar arasında korunur. */
+/** Önce açılış (STP, DHCP), sonra komutlar sırayla, tablolar komutlar arasında korunur. */
 export async function simulate(topology: Topology, commands: Command[]): Promise<SimEvent[]> {
   await ready;
   return JSON.parse(wasmSimulate(JSON.stringify(topology), JSON.stringify(commands)));
+}
+
+/** Bir kablodan geçen kareleri Wireshark dosyasına çevirir. `link`: kablonun belgedeki sırası. */
+export async function pcap(events: SimEvent[], link: number) {
+  await ready;
+  return new Blob([new Uint8Array(export_pcap(JSON.stringify(events), link))], { type: "application/vnd.tcpdump.pcap" });
 }
 
 /** Cihaz konsoluna bir satır yazar. */
@@ -135,5 +141,5 @@ export async function consoleExec(topology: Topology, commands: Command[], devic
   return JSON.parse(wasmConsole(JSON.stringify(topology), JSON.stringify(commands), device, JSON.stringify(session), line));
 }
 
-/** Tab tamamlama; motor hazır olduktan sonra çağrılır (konsol açıkken hazırdır). */
+/** Tab tamamlama, motor hazır olduktan sonra çağrılır (konsol açıkken hazırdır). */
 export const complete = (kind: Kind, mode: Mode, line: string): string => wasmComplete(JSON.stringify(kind), JSON.stringify(mode), line);

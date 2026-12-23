@@ -1,13 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { ReactFlowProvider } from "@xyflow/react";
 import App from "./App";
+import { embed } from "./share";
 import "./style.css";
+
+document.body.classList.toggle("embed", embed);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ReactFlowProvider>
-      <App />
-    </ReactFlowProvider>
+    <App />
   </StrictMode>,
 );

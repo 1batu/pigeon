@@ -8,7 +8,7 @@ export async function collab(cmd: "host" | "join" | "send" | "stop", arg = "") {
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<string | null>(`collab_${cmd}`, { arg });
 }
-/** Bu bilgisayarın yerel ağda gördüğü cihazlar (src-tauri/src/lan.rs); ağa paket gönderilmez. */
+/** Bu bilgisayarın yerel ağda gördüğü cihazlar (src-tauri/src/lan.rs), ağa paket gönderilmez. */
 export async function scanLan() {
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<{ me: string; gateway: string | null; hosts: [string, string][] }>("lan_scan");
@@ -27,19 +27,36 @@ export async function setZoom(scale: number) {
 
 const filters = [{ name: "Pigeon", extensions: ["pigeon"] }];
 
-export async function saveFile(text: string) {
+/** Ağ adından dosya adı: işletim sistemlerinin kabul etmediği karakterler ayıklanır. */
+const fileName = (name: string, unnamed: string, ext = "pigeon") => `${name.replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ").replace(/\s+/g, " ").replace(/^[. ]+|[. ]+$/g, "") || unnamed}.${ext}`;
+
+export async function saveFile(text: string, name: string, unnamed: string) {
   if (isTauri) {
     const { save } = await import("@tauri-apps/plugin-dialog");
     const { writeTextFile } = await import("@tauri-apps/plugin-fs");
-    const path = await save({ defaultPath: "ag.pigeon", filters });
+    const path = await save({ defaultPath: fileName(name, unnamed), filters });
     if (path) await writeTextFile(path, text);
     return;
   }
+  download(new Blob([text], { type: "application/json" }), fileName(name, unnamed));
+}
+
+function download(data: Blob, name: string) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  a.download = "ag.pigeon";
+  a.href = URL.createObjectURL(data);
+  a.download = name;
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+/** İkili dosya (sonuç kartı, paket yakalama). `ext` noktasız uzantı. */
+export async function saveBlob(data: Blob, name: string, unnamed: string, ext: string) {
+  const file = fileName(name, unnamed, ext);
+  if (!isTauri) return download(data, file);
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  const { writeFile } = await import("@tauri-apps/plugin-fs");
+  const path = await save({ defaultPath: file, filters: [{ name: ext, extensions: [ext] }] });
+  if (path) await writeFile(path, new Uint8Array(await data.arrayBuffer()));
 }
 
 /** Kullanıcı vazgeçerse null döner. */

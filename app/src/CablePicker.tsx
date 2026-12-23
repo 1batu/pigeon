@@ -1,74 +1,46 @@
-// Kablo çekildikten sonra açılır: kullanıcı iki cihazın ön panelinde birer porta tıklar ve kablo türünü seçer.
-import { useState } from "react";
-import type { Device } from "./engine";
-import { Faceplate } from "./Faceplate";
+// Kablonun kartı: türü, hızı ve iki ucundaki portlar. Kabloya tıklayınca ve yeni kablo takılınca açılır.
 import type { S } from "./i18n";
-import { CABLES, freePorts, portMedia, type Wire, type WireData } from "./model";
+import { CABLES, freePorts, portMedia, wireMbps, type DeviceNode, type Wire, type WireData } from "./model";
 
-type Props = { s: S; a: Device; b: Device; edges: Wire[]; onConnect: (d: WireData) => void; onCancel: () => void };
+type Props = { s: S; wire: Wire; byId: Map<string, DeviceNode>; edges: Wire[]; onChange: (d: Partial<WireData>) => void; onRemove: () => void };
 
-export function CablePicker({ s, a, b, edges, onConnect, onCancel }: Props) {
-  const options = (cable: string, d: Device) => freePorts(d, edges, CABLES[cable].media);
-  const usable = (cable: string) => options(cable, a).length > 0 && options(cable, b).length > 0;
-  // İlk uygun kablo: bakır varsa Cat6, yoksa iki tarafta da boş portu olan ilk tür.
-  const [cable, setCable] = useState(() => ["cat6", ...Object.keys(CABLES)].find(usable) ?? "cat6");
-  const [aPort, setAPort] = useState("");
-  const [bPort, setBPort] = useState("");
-  const pa = options(cable, a);
-  const pb = options(cable, b);
-  const chosenA = pa.includes(aPort) ? aPort : pa[0];
-  const chosenB = pb.includes(bPort) ? bPort : pb[0];
-
-  // Başka ortamdan bir porta tıklanırsa kablo türü o ortama geçer (fiber porta tıklayınca fiber kablo).
-  const pick = (set: (v: string) => void) => (port: string) => {
-    set(port);
-    if (portMedia(port) !== CABLES[cable].media) setCable(Object.keys(CABLES).find((c) => CABLES[c].media === portMedia(port))!);
-  };
-
+export function WireCard({ s, wire, byId, edges, onChange, onRemove }: Props) {
+  const media = portMedia(wire.data.aPort);
+  const end = (id: string, key: "aPort" | "bPort") => (
+    <label className="row">
+      <b>{id}</b>
+      <select data-first={key === "bPort" || undefined} aria-label={`${id}, ${s.port}`} value={wire.data[key]} onChange={(e) => onChange({ [key]: e.target.value })}>
+        {byId.get(id)!.data.ports.filter((p) => p.name === wire.data[key] || freePorts(byId.get(id)!.data, edges, media).includes(p.name)).map((p) => (
+          <option key={p.name}>{p.name}</option>
+        ))}
+      </select>
+    </label>
+  );
   return (
-    <div className="scrim" onClick={onCancel}>
-      <form
-        className="glass card dialog"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (chosenA && chosenB) onConnect({ cable, aPort: chosenA, bPort: chosenB });
-        }}
-      >
-        <h3>
-          {s.connectTitle} · {a.id} ↔ {b.id}
-        </h3>
-        <p className="muted">{s.pickPorts}</p>
-        <label className="field">
-          {s.cableType}
-          <select value={cable} onChange={(e) => setCable(e.target.value)} autoFocus>
-            {Object.keys(CABLES).map((c) => (
-              <option key={c} value={c} disabled={!usable(c)}>
-                {s.cable[c]}
+    <div className="wire-card" onKeyDown={(e) => (e.key === "Delete" || e.key === "Backspace") && onRemove()}>
+      {end(wire.source, "aPort")}
+      {end(wire.target, "bPort")}
+      <label className="row">
+        {s.cableType}
+        <select value={wire.data.cable} onChange={(e) => onChange({ cable: e.target.value })}>
+          {Object.keys(CABLES)
+            .filter((c) => CABLES[c].media === media)
+            .map((c) => (
+              <option key={c} value={c}>
+                {s.cableShort(c)}
               </option>
             ))}
-          </select>
-        </label>
-        {(
-          [
-            [a, chosenA, setAPort],
-            [b, chosenB, setBPort],
-          ] as const
-        ).map(([d, chosen, set]) => (
-          <div className="field" key={d.id}>
-            {s.portOn(d.id)}: <b>{chosen ?? s.noFreePort}</b>
-            <Faceplate device={d} edges={edges} picked={chosen} onPick={pick(set)} />
-          </div>
-        ))}
-        <div className="row end">
-          <button type="button" onClick={onCancel}>
-            {s.cancel}
-          </button>
-          <button className="primary" disabled={!chosenA || !chosenB}>
-            {s.connect}
-          </button>
-        </div>
-      </form>
+        </select>
+      </label>
+      {media !== "console" && (
+        <p className="row">
+          {s.linkSpeed}
+          <b>{s.speed(wireMbps(wire))}</b>
+        </p>
+      )}
+      <button type="button" onClick={onRemove}>
+        {s.unplug}
+      </button>
     </div>
   );
 }
