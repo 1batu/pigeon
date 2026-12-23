@@ -1,85 +1,75 @@
 # Pigeon
 
-Ağ temellerini görselleştirerek öğreten masaüstü simülatörü (macOS + Windows + Linux).
-Cihazları yerleştirin, kabloyla bağlayın, ping atın; paketlerin kabloda nasıl yürüdüğünü,
-ARP'nin nasıl çözüldüğünü ve switch'in MAC tablosunu nasıl öğrendiğini adım adım izleyin.
+[Türkçe](README.tr.md)
 
-## Özellikler
+A network simulator you can see. Put devices on the table, plug in the cables, run a ping and watch every packet travel. It runs in your browser and there is nothing to sign up for.
 
-- **Cihazlar (22):** bilgisayar, dizüstü, sunucu, router, switch, L3 switch, hub, kablosuz erişim noktası, modem,
-  İnternet bulutu, kablosuz ev router'ı, güvenlik duvarı, kablosuz denetleyici ve hafif erişim noktası, IP telefon,
-  telefon, tablet, yazıcı, mesh düğümü, powerline adaptörü, tekrarlayıcı, köprü
-- **Portlar ve kablolar:** adlandırılmış portlar, cihazın ön panelinde porta tıklayarak kablo takma, kablo türleri
-  (Cat5, Cat5e, Cat6, Cat6a, çapraz, fiber, koaksiyel, seri, konsol, kablosuz, elektrik hattı), uçlarda bağlantı ışığı ve hız
-- **Donanım:** cihazı ve portları açıp kapatma, kapalı cihaza modül takma (bakır, fiber, seri, kablosuz), port çıkarma
-- **Fiziksel görünüm ve odalar:** tuvale oda çizme, cihazları konumlara yerleştirme, konumlar arası kablo özeti
-- **Protokoller:** ARP, IPv4 ve IPv6 (alt ağ, ağ geçidi, statik rota, TTL; IPv6 komşu keşfi ve otomatik adres / SLAAC),
-  ICMP ping ve tracert, UDP, TCP el sıkışması,
-  DHCP ve DHCP aktarma, DNS, HTTP, FTP, e-posta, VLAN (access / trunk), VLAN'lar arası yönlendirme (alt arayüz),
-  VLAN arayüzü (SVI) ile yönlendirme, STP (port maliyeti), RIP, OSPF, NAT, erişim listesi (porta bağlanabilir),
-  durum bilgili güvenlik duvarı, NTP, TFTP, kablosuz ağ adı ve şifresi, kablosuz denetleyiciye katılma, IP telefon kaydı ve arama
-- **Konsol:** her cihazda terminal, Türkçe ya da İngilizce çıktı. Bilgisayarda `ping`, `tracert`, `nslookup`, `curl`,
-  `ftp`, `mail`, `ipconfig`, `arp -a`; router ve switch'te kademeli komut satırı (`enable`, `configure terminal`,
-  `interface gi0/0.10`, `ip address`, `ip route`, `ip nat outside`, `router rip`, `router ospf`, `ip ospf cost`,
-  `access-list`, `ip access-group in`, `ip helper-address`, `ipv6 address`, `ipv6 route`, `switchport`, `show ...`,
-  `interface range`, `interface vlan`, `ip routing`, `no switchport`, `spanning-tree cost`, `ip address ... secondary`,
-  `show ... | include`), kısaltma, Tab ve `?`
-- **Görsel öğretim:** paket animasyonu, adım adım zaman çizgisi, olay günlüğü, çerçeve katmanları, MAC ve ARP tabloları
-- **Alıştırmalar:** on iki bozuk ağ görevi ve otomatik kontrol
-- **Eğitmen etkinliği:** dosyaya görev ve hedef ekleme, hedef başına puan, düzenleme parolası
-- **Birlikte çalışma:** aynı ağdaki bilgisayarlar tek tuvalde (masaüstü)
-- **Ağım:** bilgisayarın bağlı olduğu gerçek ağı tuvale çizme (masaüstü)
-- **Düzen:** geri al / yinele, cihaz adını değiştirme, yazı boyutu, pencereye duyarlı yerleşim
-- **Dosya:** `.pigeon` aç / kaydet, otomatik kayıt
-- **Dil:** Türkçe ve İngilizce
+**[Open Pigeon](https://1batu.github.io/pigeon/)**
 
-## Mimari
+![Moving a computer, running a ping and opening the switch in Pigeon](docs/img/demo.gif)
 
-| Klasör | Ne |
+I wanted a way to show someone how a network works without asking them to install anything or create an account first. Pigeon plays a ping one step at a time and says what is happening in plain words: PC1 asks who has 10.0.0.2, the switch passes the question to every other port, PC2 answers. When something fails, it tells you why.
+
+## What you can do
+
+Build a network from 22 devices and drag them around. Click one to look at its front panel, plug a cable into a real port, change its settings or open its console.
+
+Run a ping, a traceroute, a web request or a phone call and step through it. Every step opens up to show the frame, layer by layer, along with the MAC and ARP tables at that moment.
+
+Fix broken networks. There are 12 labs and 12 puzzles, four of them hard, and you can break a network yourself and send it to a friend as a link. They open it, repair it and tell you how many moves it took.
+
+Take the packets with you. Download the traffic on a cable as a `.pcap` file and open it in Wireshark.
+
+Share your work. A whole network fits in a link, and you can embed a live one in your own page. Wi-Fi passwords stay out of the link unless you choose to include them.
+
+![The 22 devices in Pigeon](docs/img/devices.webp)
+
+## What it simulates
+
+| | |
 |---|---|
-| `engine/` | Rust simülasyon motoru (`sim.rs` simülasyon, `cli.rs` konsol). Arayüzü bilmez. |
-| `engine-wasm/` | Motoru WASM'a açan ince köprü (JSON giriş/çıkış). |
-| `app/` | React + React Flow arayüzü. Animasyon ve tablolar olay günlüğünden üretilir. |
-| `src-tauri/` | Masaüstü kabuğu (Tauri 2), dosya pencereleri. |
-| `art/` | Cihaz görsellerini üreten Blender betiği: `blender -b -P art/render.py` |
+| Switching | MAC learning, VLANs, trunks, STP |
+| Routing | static routes, RIP, OSPF, inter-VLAN routing, SVIs |
+| Addressing | IPv4, IPv6 with SLAAC, DHCP and relay, NAT |
+| Security | access lists, a stateful firewall |
+| Wireless | network names and passwords, a wireless controller |
+| Services | DNS, HTTP, FTP, mail, NTP, TFTP, IP phones |
 
-Motor ayrık olay simülasyonudur: her kablo atlaması 1 tik sürer. Her çalıştırmada ağ baştan oynatılır:
-önce açılış (STP ağacı, RIP, DHCP), sonra komutlar sırayla; ARP, MAC ve NAT tabloları komutlar arasında korunur.
-Cihaz ayarı tek bir veridir: panel de konsol da aynı ayarı değiştirir.
+The router and switch console understands the commands you would expect from a CCNA course: `enable`, `configure terminal`, `interface`, `ip route`, `router ospf`, `access-list`, `show` and so on, with Tab and `?`.
 
-Bilinen sadeleştirmeler:
+It is a teaching tool and it simplifies some things. Routing protocols and STP settle once at startup, TCP shows the handshake and a single exchange, and cable type doesn't change timing. If you need to run real router images, use GNS3 or EVE-NG.
 
-- STP, RIP ve OSPF açılışta bir kez hesaplanır; her komşuya tek duyuru paketi gösterilir (zamanlayıcı, yeniden yakınsama yok).
-- DHCP aktarmada sunucu, aktaran router'a doğrudan bağlı bir ağda olmalıdır; sunucu tek havuz tutar.
-- TCP yalnızca bağlantı kurulumunu ve tek istek-cevabı gösterir; yeniden gönderim ve pencere yok.
-- FTP ve e-posta yalnızca oturum açılışını gösterir (dosya ya da ileti aktarımı yok).
-- İnternet bulutu her adı çözer ve her servisten cevap verir.
-- Kablo türü hızı etiketler ama süreyi değiştirmez; konsol kablosu takılmadan da konsol açılır.
-- Fiziksel görünüm yerleşimi anlatır, kablo uzunluğu gibi fiziksel sınırları hesaplamaz.
-- Güç açılışındaki animasyon yalnızca görseldir; simülasyonu bekletmez.
-- Hafif erişim noktası denetleyiciyi yalnızca aynı ağda ve açılışta bir kez arar.
-- IP telefonda yalnızca sinyalleşme vardır (kayıt, arama, kabul); ses akışı ve ses VLAN'ı yok.
-- Güvenlik duvarında yalnızca iç ve dış taraf vardır (ayrı bölge / DMZ kuralı yok).
-- Birlikte çalışmada son yazan kazanır; oturum şifresizdir ve yalnızca yerel ağ içindir.
-- Etkinlik parolası ve mührü caydırıcıdır; sınav güvencesi sağlamaz.
+## Run it yourself
 
-- IPv6: bağlantı-yerel (fe80::) adresler ve yinelenen adres denetimi yok. NAT, DHCP, DNS kayıtları, erişim listesi,
-  RIP ve OSPF yalnızca IPv4 içindir; IPv6'da yönlendirme statik rotalarla yapılır.
-
-## Gereksinimler
-
-- Node 22+
-- Rust, **rustup** ile (WASM hedefi gerekir; `rust-toolchain.toml` hedefi otomatik ekler).
-  Homebrew'un `rust` paketi WASM hedefi içermez; `rustup` PATH'te önce gelmelidir.
-
-## Komutlar
+You need Node 22 or newer and Rust installed through rustup.
 
 ```sh
 npm install
-npm run dev        # masaüstü uygulaması (Tauri)
-npm run dev:web    # sadece tarayıcıda, http://localhost:5173
-npm test           # motor testleri
-npm run build      # kurulum paketi (bulunduğunuz işletim sistemi için)
+npm run dev:web    # in the browser, http://localhost:5173
+npm run dev        # desktop app
+npm test           # engine tests
 ```
 
-Windows paketi Windows'ta derlenir; `.github/workflows/build.yml` macOS, Windows ve Linux için paket üretir.
+If Homebrew's own `rust` package comes first in your PATH, the WebAssembly build will fail. Put rustup's version ahead of it.
+
+## How it is built
+
+The simulation engine is written in Rust and knows nothing about the interface. It takes a network and a list of commands and returns a list of events. The browser runs it as WebAssembly, and everything you see on screen, from the moving packets to the tables, is drawn from those events.
+
+| Folder | |
+|---|---|
+| `engine/` | the simulator, the console and the pcap writer |
+| `engine-wasm/` | a thin bridge to the browser |
+| `app/` | the interface, in React |
+| `src-tauri/` | the desktop shell |
+| `art/` | the devices, modelled in Blender with Python |
+
+The devices are original designs. To render one again, run `blender -b -P art/build.py -- switch --final`.
+
+## Contributing
+
+Found a network that behaves differently from the real thing? Open an issue and paste the share link. That is enough to reproduce it.
+
+## License
+
+[MIT](LICENSE). The bundled font, Hanken Grotesk, is under the [SIL Open Font License](app/src/font/OFL.txt).
