@@ -143,7 +143,7 @@ body:not(.crowd, .focus) .label.lost.busy { visibility: visible; }
 #top { position: absolute; inset: 1.75rem var(--edge) auto; display: flex; justify-content: space-between; align-items: flex-start; gap: 1.5rem; pointer-events: none; }
 #top nav, .net > *, .focused > *, #task { pointer-events: auto; }
 .title { position: relative; min-width: 0; }
-.net { display: flex; align-items: center; gap: 0.5rem; transition: opacity 200ms; }
+.net { display: flex; min-width: 0; align-items: center; gap: 0.5rem; transition: opacity 200ms; }
 #name { font-size: 2.125rem; font-weight: 640; letter-spacing: -0.022em; line-height: 1.15; field-sizing: content; min-width: 4ch; max-width: min(60vw, 100%); text-overflow: ellipsis; outline: 0; border-bottom: 2px solid transparent; border-radius: 0; }
 #name::placeholder { color: var(--ink); font-weight: 640; }
 #name:hover { border-color: var(--faint); }
@@ -168,7 +168,7 @@ body:not(.crowd, .focus) .label.lost.busy { visibility: visible; }
 #who input:hover { border-color: var(--faint); }
 #who input:focus { border-color: var(--ink); }
 #who small { font-size: 1.125rem; color: var(--soft); }
-#top nav { display: flex; gap: 2rem; padding-top: 0.5rem; font-size: 1.0625rem; font-weight: 560; white-space: nowrap; }
+#top nav { flex: none; display: flex; gap: 2rem; padding-top: 0.5rem; font-size: 1.0625rem; font-weight: 560; white-space: nowrap; }
 #top nav button:hover, .controls button:hover, .links button:hover { color: var(--soft); }
 #top nav .led { width: 0.5rem; height: 0.5rem; margin-left: 0.4rem; vertical-align: 0.15em; }
 #task { max-width: min(46rem, 62vw); margin-top: 0.35rem; transition: opacity 200ms; display: grid; gap: 0.35rem; }

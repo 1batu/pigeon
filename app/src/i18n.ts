@@ -3,7 +3,7 @@ import type { ExerciseId, PuzzleId } from "./exercises";
 
 export type Lang = "tr" | "en";
 
-export type Verb = "ping" | "trace" | "web" | "call";
+export type Verb = "ping" | "trace" | "web" | "mail" | "call";
 export type Tone = "" | "ok" | "bad";
 /** Kaynağın adresi olmamasının sebebi. */
 export type Why = "off" | "none" | "none4" | "none6" | "slaac" | "dhcpLink" | "dhcpNone" | "dhcpSilent" | "dhcpFull";
@@ -373,8 +373,8 @@ const tr: Strings = {
   again: "Yeniden çalıştır",
   done: "Bitir",
   sentence: (call) => ["from", " cihazından ", "to", call ? " numarasına " : " adresine ", "verb"],
-  verb: { ping: "ping", trace: "yol izleme", web: "web isteği", call: "arama" },
-  verbNote: { ping: "Ulaşılıyor mu", trace: "Hangi yoldan gidiyor", web: "Sayfa açılıyor mu", call: "Telefon çalıyor mu" },
+  verb: { ping: "ping", trace: "yol izleme", web: "web isteği", mail: "e-posta isteği", call: "arama" },
+  verbNote: { ping: "Ulaşılıyor mu", trace: "Hangi yoldan gidiyor", web: "Sayfa açılıyor mu", mail: "Posta sunucusu cevap veriyor mu", call: "Telefon çalıyor mu" },
   otherAddress: "Başka bir adres ya da ad yazın",
   otherNumber: "Başka bir numara yazın",
   pickFrom: "cihaz seçin",
@@ -876,8 +876,8 @@ const en: Strings = {
   again: "Run again",
   done: "Finish",
   sentence: () => ["verb", " from ", "from", " to ", "to"],
-  verb: { ping: "ping", trace: "trace", web: "web request", call: "call" },
-  verbNote: { ping: "Can it be reached", trace: "Which way does it go", web: "Does the page open", call: "Does the phone ring" },
+  verb: { ping: "ping", trace: "trace", web: "web request", mail: "mail request", call: "call" },
+  verbNote: { ping: "Can it be reached", trace: "Which way does it go", web: "Does the page open", mail: "Does the mail server answer", call: "Does the phone ring" },
   otherAddress: "Type another address or name",
   otherNumber: "Type another number",
   pickFrom: "pick a device",

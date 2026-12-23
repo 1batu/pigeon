@@ -1,6 +1,6 @@
 // Cihaz ekranının sağ sütunu: ayarlar, tablolar ve konsol. Port ayarları ön yüzde seçilen portundur.
 import { useEffect, useState, type InputHTMLAttributes, type ReactNode } from "react";
-import type { AclRule, Device, Port, SimEvent } from "./engine";
+import type { AclRule, Device, DhcpPool, Port, SimEvent } from "./engine";
 import type { S } from "./i18n";
 import { Icon } from "./Icon";
 import { addModule, hasConsole, isHost, isHybrid, isRouter, MODULES, portMedia, portOf, wireMbps, wiresOf, type DeviceNode, type Wire } from "./model";
@@ -57,6 +57,28 @@ function Lines<T>({ label, hint, items, format, parse, onCommit }: { label: stri
       <small>{hint}</small>
     </label>
   );
+}
+
+/** Tek alan doluysa havuz tek adreslik sayılır, ikisi de boşsa havuz kalkar. */
+function Pool({ s, pool, onCommit }: { s: S; pool: DhcpPool | null; onCommit: (p: DhcpPool | null) => void }) {
+  /** Kullanıcının boşalttığı alan. Öbürünün değeri buraya geri yazılırsa havuz hiç kapatılamaz. */
+  const [blank, setBlank] = useState<"start" | "end" | null>(null);
+  // Uçlar farklıysa havuz dışarıdan (geri al, konsol) değişmiştir, iki değer de gösterilir.
+  const shown = (k: "start" | "end") => (!pool || (blank === k && pool.start === pool.end) ? "" : pool[k]);
+  return (["start", "end"] as const).map((k) => (
+    <label className="row" key={k}>
+      {k === "start" ? s.poolStart : s.poolEnd}
+      <Field
+        value={shown(k)}
+        placeholder={k === "start" ? "10.0.0.100" : "10.0.0.150"}
+        onCommit={(v) => {
+          const next = { start: shown("start"), end: shown("end"), [k]: v };
+          setBlank(v ? null : k);
+          onCommit(next.start || next.end ? { start: next.start || next.end, end: next.end || next.start } : null);
+        }}
+      />
+    </label>
+  ));
 }
 
 const IP = String.raw`\d+\.\d+\.\d+\.\d+`;
@@ -257,20 +279,7 @@ export function Inspector({ s, node, edges, past, tab, onTab, port, onPort, onCh
         )}
         {(router || hybrid || d.kind === "server") && (
           <Section title={s.dhcpPool}>
-            {(["start", "end"] as const).map((k) => (
-              <label className="row" key={k}>
-                {k === "start" ? s.poolStart : s.poolEnd}
-                <Field
-                  value={d.dhcpPool?.[k] ?? ""}
-                  placeholder={k === "start" ? "10.0.0.100" : "10.0.0.150"}
-                  onCommit={(v) => {
-                    const pool = { start: d.dhcpPool?.start ?? "", end: d.dhcpPool?.end ?? "", [k]: v };
-                    // Tek alan doluysa havuz tek adreslik sayılır, ikisi de boşsa havuz kalkar.
-                    set({ dhcpPool: pool.start || pool.end ? { start: pool.start || pool.end, end: pool.end || pool.start } : null });
-                  }}
-                />
-              </label>
-            ))}
+            <Pool s={s} pool={d.dhcpPool ?? null} onCommit={(dhcpPool) => set({ dhcpPool })} />
             {(router || hybrid) && field(s.dhcpRelay, d.dhcpRelay ?? "", (v) => set({ dhcpRelay: v || null }), { placeholder: "10.0.9.10" })}
           </Section>
         )}

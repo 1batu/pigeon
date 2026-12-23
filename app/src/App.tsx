@@ -75,7 +75,7 @@ function initialCables(): Partial<Record<Media, string>> {
 }
 
 const goalOf = (a: Activity | null) => (a?.puzzle && a.goals[0]) || null;
-const verbOf = (c: Command | null): Verb => (c?.type === "web" || c?.type === "call" ? c.type : "ping");
+const verbOf = (c: Command | null): Verb => (!c || c.type === "dns" ? "ping" : c.type === "web" && c.service === "mail" ? "mail" : c.type);
 
 /** Odaya yerleşimde cihazın yeri olarak görselin ortası sayılır. */
 const center = (n: DeviceNode) => ({ x: n.position.x - INSET.x + SIZE / 2, y: n.position.y - INSET.y + SIZE / 2 });
@@ -106,7 +106,7 @@ export default function App() {
   /** Belge bütünüyle değişince artar, kamera ağı yeniden kadraja alır. */
   const [epoch, setEpoch] = useState(0);
 
-  const [lang, setLang] = useState<Lang>(() => (stored("pigeon.lang") as Lang) ?? (navigator.language.startsWith("tr") ? "tr" : "en"));
+  const [lang, setLang] = useState<Lang>(() => (stored("pigeon.lang") as Lang) ?? "en");
   const s = strings[lang];
 
   const [name, setName] = useState(initial.name);
@@ -489,12 +489,14 @@ export default function App() {
   };
   const hosts = nodes.filter((n) => isHost(n.data.kind));
   const canCall = byId.get(from)?.data.kind === "ipphone";
+  // Sunucuda servis kapatılınca seçenek kaybolmasın, kapalı hâli de denenebilsin.
+  const canMail = verb === "mail" || nodes.some((n) => n.data.mail);
   const doing: Verb = verb === "call" && !canCall ? "ping" : verb;
   /** Seçilebilecek hedefler: değer, yazı, açıklama. */
   const targets = ((): [string, string, string][] => {
     const others = hosts.filter((n) => n.id !== from);
     if (doing === "call") return others.flatMap((n) => (n.data.number ? [[n.data.number, n.data.number, n.id] as [string, string, string]] : []));
-    const names = doing === "web" ? hosts.flatMap((n) => n.data.dnsRecords.map((r): [string, string, string] => [r.name, r.name, r.ip])) : [];
+    const names = doing === "web" || doing === "mail" ? hosts.flatMap((n) => n.data.dnsRecords.map((r): [string, string, string] => [r.name, r.name, r.ip])) : [];
     return [...names, ...others.flatMap((n): [string, string, string][] => (addressOf(n.id) ? [[addressOf(n.id), addressOf(n.id), n.id]] : []))];
   })();
   /** Önerilen hedef: açık cihazlardan, önce kaynakla aynı ağda görünen, web isteğinde önce web sunucusu. */
@@ -503,7 +505,7 @@ export default function App() {
     const home = byId.get(from) ? near(addressOf(from)) : "";
     const rank = ([value, , id]: [string, string, string]) => {
       const d = byId.get(id)?.data;
-      return (d && !d.powered ? 4 : 0) + (doing === "web" && d && !d.web ? 2 : 0) + (d && doing !== "call" && near(value) !== home ? 1 : 0);
+      return (d && !d.powered ? 4 : 0) + ((doing === "web" || doing === "mail") && d && !d[doing] ? 2 : 0) + (d && doing !== "call" && near(value) !== home ? 1 : 0);
     };
     return [...targets].sort((a, b) => rank(a) - rank(b))[0]?.[0] ?? "";
   })();
@@ -600,7 +602,7 @@ export default function App() {
 
   const command = (): Command => {
     const target = to.trim();
-    return verb === "web" ? { type: "web", from, host: target } : verb === "call" ? { type: "call", from, number: target } : { type: verb, from, to: target };
+    return verb === "web" ? { type: "web", from, host: target } : verb === "mail" ? { type: "web", from, host: target, service: "mail" } : verb === "call" ? { type: "call", from, number: target } : { type: verb, from, to: target };
   };
   /** Gömülü sahnenin oynattığı komut: görevi olan ağda ilk hedef. */
   const shownCommand = () => (task?.goals[0] && commandOf(task.goals[0])) ?? command();
@@ -713,6 +715,22 @@ export default function App() {
     }
     setTale({ ...tale!, at });
   };
+  const other: Lang = lang === "tr" ? "en" : "tr";
+  const switchLang = () => {
+    setLang(other);
+    if (!tale) return;
+    // Hikâyede cihaz adları da dile bağlıdır, ağ aynı adımdaki hâliyle öteki dilde kurulur.
+    const story = localized(stories.find((x) => x.id === tale.story.id)!, other);
+    apply({ ...roomy(fromDoc(docAt(story, tale.at))), name: story[other].title });
+    setTale({ ...tale, story });
+    setEpoch((n) => n + 1);
+  };
+  /** Geçilecek dilin adı, o dilde yazılır ve okunur. */
+  const langButton = (
+    <button type="button" lang={other} onClick={switchLang}>
+      {other === "tr" ? "Türkçe" : "English"}
+    </button>
+  );
   const leave = () => {
     if (kept.current) apply(kept.current);
     kept.current = null;
@@ -721,7 +739,7 @@ export default function App() {
   };
   /** Hikâyenin ağı kullanıcının olur. Önceki ağ geri alma geçmişinde kalır. */
   const tinker = () => {
-    const cmd = tale!.story.run.at(-1);
+    const cmd = tale!.story.run.at(tale!.story.ready ?? -1);
     const had = kept.current!.nodes.length > 0;
     kept.current = null;
     setTale(null);
@@ -982,7 +1000,7 @@ export default function App() {
   /** Cümlenin parçasına dokununca açılan liste: değer, yazı, açıklama. */
   const choices = (): [string, string, string][] => {
     if (choice!.part === "from") return hosts.map((n) => [n.id, n.id, addressOf(n.id)]);
-    if (choice!.part === "verb") return (["ping", "trace", "web", ...(canCall ? (["call"] as const) : [])] as Verb[]).map((v) => [v, s.verb[v], s.verbNote[v]]);
+    if (choice!.part === "verb") return (["ping", "trace", "web", ...(canMail ? ["mail"] : []), ...(canCall ? ["call"] : [])] as Verb[]).map((v) => [v, s.verb[v], s.verbNote[v]]);
     return targets;
   };
   const choose = (v: string, typed = false) => {
@@ -1090,9 +1108,12 @@ export default function App() {
   );
   if (embed) {
     const full = (
-      <a href={fullPage()} target="_blank" rel="noopener">
-        {s.openInPigeon}
-      </a>
+      <>
+        {langButton}
+        <a href={fullPage()} target="_blank" rel="noopener">
+          {s.openInPigeon}
+        </a>
+      </>
     );
     return (
       <>
@@ -1218,6 +1239,7 @@ export default function App() {
           <button type="button" onClick={leave}>
             {s.leaveStory}
           </button>
+          {langButton}
         </nav>
         ) : (
         <nav inert={!!selected}>
@@ -1233,6 +1255,7 @@ export default function App() {
             {s.share}
             {session.status !== "off" && <i className="led up round" />}
           </button>
+          {langButton}
         </nav>
         )}
       </header>
@@ -1494,7 +1517,6 @@ export default function App() {
                   </span>
                 </div>
               )}
-              {netItem(lang === "tr" ? "English" : "Türkçe", () => setLang(lang === "tr" ? "en" : "tr"))}
               {netItem(s.help, () => setNetMenu({ ...netMenu, page: "help" }), { keep: true })}
               {PUBLISHED && !desktop && (
                 <a href={REPO} target="_blank" rel="noopener">

@@ -26,6 +26,8 @@ export type Story = {
   names: Record<string, { tr: string; en: string }>;
   doc: Doc;
   run: Command[];
+  /** Ağı kurcala deyince cümlede hazır gelen komutun `run` içindeki yeri. Yazılmazsa sonuncusu. */
+  ready?: number;
   steps: StoryStep[];
   tr: { title: string; ask: string; model: string };
   en: { title: string; ask: string; model: string };
@@ -95,8 +97,8 @@ const film: Story = {
     {
       focus: ["EvR", "SW1", "DNS"],
       at: { link: 2, from: "SW1", to: "DNS", payload: "ip", nth: 0 },
-      tr: "Soru modemden çıkıp internet sağlayıcınıza gidiyor.",
-      en: "The question leaves your home for your internet provider.",
+      tr: "Soru modemden çıkıyor ve adres rehberine ulaşıyor.",
+      en: "The question leaves your router and reaches the address book.",
     },
     {
       focus: ["DNS", "EvR", "TV"],
@@ -458,6 +460,7 @@ const oyun: Story = {
     { type: "trace", from: "Oyuncu", to: "203.0.113.50" },
     { type: "ping", from: "Oyuncu", to: "203.0.113.50" },
   ],
+  ready: 0,
   steps: [
     {
       focus: ["Oyuncu", "EvR"],
@@ -839,8 +842,8 @@ const kayip: Story = {
     {
       focus: ["ISP", "Omurga1", "YetkiliDNS"],
       at: { link: 2, from: "ISP", to: "Omurga1", payload: "ip", nth: 0 },
-      tr: "Adres sunucuları veri merkezlerine ulaşamıyor ve kendilerini yayından çekiyor.",
-      en: "The address servers lose the data centers and take themselves off the air.",
+      tr: "Veri merkezine ulaşamayan adres sunucuları yayından çekiliyor. Sorunuz omurganın kapısında kalıyor.",
+      en: "The address servers lose the data centers and go off the air. Your question stops at the backbone's door.",
     },
     {
       focus: ["Kisi", "YetkiliDNS", "Site"],
@@ -920,6 +923,7 @@ const kart: Story = {
     { type: "web", from: "POS", host: "203.0.113.80" },
     { type: "web", from: "Musteri", host: "203.0.113.80" },
   ],
+  ready: 0,
   steps: [
     {
       focus: ["POS", "Musteri", "DukkanR"],
@@ -953,8 +957,8 @@ const kart: Story = {
   ],
   tryIt: [
     {
-      tr: "Kart cihazından bankaya ping atın. Duvar yalnız ödeme isteğini geçirir, ping düşer.",
-      en: "Ping the bank from the card reader. The firewall only lets payments through, so it fails.",
+      tr: "Kart cihazından 203.0.113.80 adresine, yani Banka'ya ping atın. Duvar yalnız ödeme isteğini geçirir, ping düşer.",
+      en: "Ping 203.0.113.80, the Bank, from the card reader. The firewall only lets payments through, so it fails.",
     },
     {
       tr: "Sağlayıcıyı kapatın. Kasa bankaya ulaşamaz, onay gelmez.",
@@ -1202,6 +1206,7 @@ const okul: Story = {
     { type: "web", from: "Ogr1", host: "ders.okul.local" },
     { type: "ping", from: "Ogr1", to: "10.20.0.20" },
   ],
+  ready: 0,
   steps: [
     {
       focus: ["Ogr1", "SW1", "OkulSrv"],

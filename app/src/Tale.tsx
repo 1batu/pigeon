@@ -74,7 +74,7 @@ export function TaleBar({ s, lang, tale, events, onAt, onShow, onLook, onTinker,
   // Başla düğmesi yerini ileri düğmesine, o da kapanışa bırakır. Klavye odağı kaybolmasın.
   const main = useRef<HTMLButtonElement>(null);
   const part = step ? "step" : ended ? "closing" : "ask";
-  useEffect(() => main.current?.focus({ preventScroll: true }), [part, story]);
+  useEffect(() => main.current?.focus({ preventScroll: true }), [part, story.id]);
 
   return (
     <section id="tale" className={part} aria-label={story[lang].title}>
